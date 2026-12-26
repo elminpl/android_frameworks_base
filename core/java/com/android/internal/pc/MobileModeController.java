@@ -111,11 +111,43 @@ public final class MobileModeController {
      * apps" runs with {@link #isArmAbiAll}. The Play packages never do.
      */
     public boolean isArmAbiTarget(@NonNull String packageName, boolean isSystemApp) {
+        return isHardwareTarget(packageName, isSystemApp, isArmAbiAll(), getArmAbiPackages());
+    }
+
+    /**
+     * The packages that also see a phone GPU (#636). Applies only while the package gets the
+     * device; the Play packages never get it.
+     */
+    @NonNull
+    public Set<String> getGpuPackages() {
+        return readPackages(Settings.Secure.PC_DEVICE_PROFILE_GPU_PACKAGES);
+    }
+
+    /**
+     * With "all apps": whether every app that gets the device also sees a phone GPU, not only the
+     * apps on {@link #getGpuPackages}. Off by default.
+     */
+    public boolean isGpuAll() {
+        return Settings.Secure.getIntForUser(resolver(),
+                Settings.Secure.PC_DEVICE_PROFILE_GPU_ALL, 0, mUserId) != 0;
+    }
+
+    /**
+     * Whether the package also sees a phone GPU with the current mode, lists and switches, whether
+     * the mobile mode is on or off. Same rule as {@link #isArmAbiTarget}.
+     */
+    public boolean isGpuTarget(@NonNull String packageName, boolean isSystemApp) {
+        return isHardwareTarget(packageName, isSystemApp, isGpuAll(), getGpuPackages());
+    }
+
+    // Gets the device and is on the option's list, or "all apps" runs with the option's switch.
+    private boolean isHardwareTarget(String packageName, boolean isSystemApp, boolean all,
+            Set<String> listed) {
         if (MobileMode.DEFAULT_PACKAGES.contains(packageName)
                 || !isTarget(packageName, isSystemApp)) {
             return false;
         }
-        return (isAllApps() && isArmAbiAll()) || getArmAbiPackages().contains(packageName);
+        return (isAllApps() && all) || listed.contains(packageName);
     }
 
     /**
@@ -269,6 +301,28 @@ public final class MobileModeController {
      */
     public void setArmAbiAll(boolean all) {
         putInt(Settings.Secure.PC_DEVICE_PROFILE_ARM_ABI_ALL, all ? 1 : 0);
+        putInt(Settings.Secure.PC_DEVICE_PROFILE_GENERATION, readGeneration() + 1);
+    }
+
+    /**
+     * Replaces the packages that also see a phone GPU. Only the packages that moved in or out of
+     * the list are restarted.
+     */
+    public void setGpuPackages(@NonNull Set<String> packages) {
+        final Set<String> changed = changedBetween(getGpuPackages(), packages);
+        putPackages(Settings.Secure.PC_DEVICE_PROFILE_GPU_PACKAGES, packages);
+        putInt(Settings.Secure.PC_DEVICE_PROFILE_GENERATION, readGeneration() + 1);
+        for (String pkg : changed) {
+            forceStop(pkg);
+        }
+    }
+
+    /**
+     * With "all apps": every app that gets the device also sees a phone GPU, or only the apps on
+     * the GPU list. Closes no app: each one changes the next time it starts.
+     */
+    public void setGpuAll(boolean all) {
+        putInt(Settings.Secure.PC_DEVICE_PROFILE_GPU_ALL, all ? 1 : 0);
         putInt(Settings.Secure.PC_DEVICE_PROFILE_GENERATION, readGeneration() + 1);
     }
 

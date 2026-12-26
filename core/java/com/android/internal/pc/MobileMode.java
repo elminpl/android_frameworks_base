@@ -78,6 +78,9 @@ public final class MobileMode {
                     new DeviceProfileProvider().find(profileId),
                     coreSettings.getString(Settings.Secure.PC_DEVICE_PROFILE_EDITS));
             install(MobileModePlan.create(profile, isArmAbiTarget(packageName, coreSettings)));
+            if (isGpuTarget(packageName, coreSettings)) {
+                PhoneHardware.applyGpu(profile);
+            }
         } catch (Throwable t) {
             Slog.e(TAG, "Mobile mode failed for " + packageName + "; the app keeps the real PC", t);
         }
@@ -139,16 +142,33 @@ public final class MobileMode {
      */
     private static boolean isArmAbiTarget(@NonNull String packageName,
             @NonNull Bundle coreSettings) {
+        return isHardwareTarget(packageName, coreSettings,
+                Settings.Secure.PC_DEVICE_PROFILE_ARM_ABI_PACKAGES,
+                Settings.Secure.PC_DEVICE_PROFILE_ARM_ABI_ALL);
+    }
+
+    /**
+     * Whether a marked package also sees a phone GPU (#636): the GL and Vulkan identity of
+     * {@link PhoneHardware}. Same rule as the ARM processor, with its own list and switch.
+     */
+    private static boolean isGpuTarget(@NonNull String packageName,
+            @NonNull Bundle coreSettings) {
+        return isHardwareTarget(packageName, coreSettings,
+                Settings.Secure.PC_DEVICE_PROFILE_GPU_PACKAGES,
+                Settings.Secure.PC_DEVICE_PROFILE_GPU_ALL);
+    }
+
+    // A hardware option of a marked package: on its list, or every marked app with "all apps" and
+    // the option's switch on. Never the Play packages.
+    private static boolean isHardwareTarget(@NonNull String packageName,
+            @NonNull Bundle coreSettings, @NonNull String listKey, @NonNull String allKey) {
         if (DEFAULT_PACKAGES.contains(packageName)) {
             return false;
         }
-        return isAllAppsArm(coreSettings) || isListed(packageName,
-                coreSettings.getString(Settings.Secure.PC_DEVICE_PROFILE_ARM_ABI_PACKAGES));
-    }
-
-    private static boolean isAllAppsArm(@NonNull Bundle coreSettings) {
-        return coreSettings.getInt(Settings.Secure.PC_DEVICE_PROFILE_ALL_APPS, 0) != 0
-                && coreSettings.getInt(Settings.Secure.PC_DEVICE_PROFILE_ARM_ABI_ALL, 0) != 0;
+        final boolean allApps =
+                coreSettings.getInt(Settings.Secure.PC_DEVICE_PROFILE_ALL_APPS, 0) != 0
+                        && coreSettings.getInt(allKey, 0) != 0;
+        return allApps || isListed(packageName, coreSettings.getString(listKey));
     }
 
     private static boolean isListed(String packageName, @Nullable String packages) {

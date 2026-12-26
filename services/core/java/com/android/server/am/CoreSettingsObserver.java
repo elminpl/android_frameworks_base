@@ -118,6 +118,9 @@ class CoreSettingsObserver extends ContentObserver {
         sSecureSettingToTypeMap.put(Settings.Secure.PC_DEVICE_PROFILE_ARM_ABI_PACKAGES,
                 String.class);
         sSecureSettingToTypeMap.put(Settings.Secure.PC_DEVICE_PROFILE_ARM_ABI_ALL, int.class);
+        sSecureSettingToTypeMap.put(Settings.Secure.PC_DEVICE_PROFILE_GPU_PACKAGES,
+                String.class);
+        sSecureSettingToTypeMap.put(Settings.Secure.PC_DEVICE_PROFILE_GPU_ALL, int.class);
         // add other secure settings here...
 
         sSystemSettingToTypeMap.put(Settings.System.TIME_12_24, String.class);
