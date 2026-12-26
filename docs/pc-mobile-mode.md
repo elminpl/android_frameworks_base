@@ -69,6 +69,9 @@ sistema nunca é afetado, mesmo que o usuário o coloque na lista. Qualquer exce
 | `pc_device_profile_excluded` | lista por vírgula | Só no "Todos os apps": pacotes que continuam vendo o PC, além dos de sistema e dos 3 fixos. Ao ligar o "Todos os apps", os launchers instalados pelo usuário entram nela |
 | `pc_device_profile_generation` | inteiro | Sobe a cada troca (invalida caches; o `MobileModeController` incrementa) |
 | `pc_device_profile_arm_abi_packages` | lista por vírgula | Pacotes que, além do aparelho, veem um processador ARM (#455). Só vale enquanto o pacote está marcado; os 3 fixos nunca recebem. Ver "Processador ARM" abaixo |
+| `pc_device_profile_arm_abi_all` | 0/1 | Só no "Todos os apps" (#636): 1 = todo app marcado também vê o processador ARM, como se estivesse na lista acima. Padrão desligado. No "Apps escolhidos" não é usada |
+| `pc_device_profile_gpu_packages` | lista por vírgula | Pacotes que, além do aparelho, veem uma GPU de celular (#636). Só vale enquanto o pacote está marcado; os 3 fixos nunca recebem. Ver "GPU de celular" abaixo |
+| `pc_device_profile_gpu_all` | 0/1 | Só no "Todos os apps" (#636): 1 = todo app marcado também vê a GPU de celular. Padrão desligado |
 
 O app lê as chaves **ao iniciar**. Trocar de perfil ou desligar vale depois de um force-stop do app alvo;
 o `MobileModeController` já faz isso para a lista inteira. Não precisa reiniciar o sistema.
@@ -331,11 +334,58 @@ Por que não quebra o carregamento de bibliotecas nativas:
 - o arquivo de propriedades do usuário (`MobileModeProps`, lado nativo, um só para todos os apps marcados) é montado
   com `create(perfil)`, sem as listas ARM: o linker, o libnativebridge e o ndk_translation/houdini do app leem o real.
 
-Limites: código nativo que usa `__system_property_get`, `getauxval`, `uname` ou `/proc/cpuinfo` continua vendo x86;
+Quem recebe (#636): os pacotes da lista e, no "Todos os apps" com `pc_device_profile_arm_abi_all`=1, todo app
+marcado (`MobileMode.isArmAbiTarget`). Antes do #636 o "Todos os apps" dava o aparelho a todo app, mas o processador
+continuava só para a lista, então o DevCheck de um app fora dela mostrava o modelo do perfil com o processador x86.
+
+**SoC** (#636, `PhoneHardware`): junto das listas ARM o plano leva `ro.soc.manufacturer`, `ro.soc.model`,
+`ro.board.platform` e `ro.product.board`, e o `BuildSpoofer` escreve `Build.SOC_MANUFACTURER`, `Build.SOC_MODEL` e
+`Build.BOARD`. Valores do perfil pelas chaves `SoC.Manufacturer`, `SoC.Model`, `Board.Platform` e `Build.BOARD`; sem
+elas (nenhum perfil entregue as tem ainda, e "Este PC") vale o padrão de um Snapdragon 8 Gen 2 (`QTI`, `SM8550`,
+`kalama`, `kalama`), não conferido em aparelho real.
+
+**`/proc/cpuinfo`** (#636): o `ProcessList` põe `Zygote.MOBILE_MODE_ARM_CPU` (`1 << 30`) junto de `MOBILE_MODE` quando
+o app também vê o processador ARM (`MobileMode.isArmMarked`, mesma decisão do lado Java). No `SpecializeCommon` o
+zygote faz bind mount da lista de CPUs ARM que os tradutores já entregam ao código ARM sobre `/proc/cpuinfo`, no
+namespace do app: `/system/etc/berberis/cpuinfo.arm64.txt` no zygote64 e `/system/lib/arm/cpuinfo` no zygote32. O
+`pc-arm-cpuinfo.sh` do device já reescreve esses arquivos com todas as CPUs do PC (#402), então a contagem bate com o
+sysfs. Sem tradutor na imagem o arquivo não existe e o zygote só registra um aviso. O flag é consumido ali e não chega
+ao ART.
+
+Limites: código nativo que usa `__system_property_get`, `getauxval` ou `uname` continua vendo x86 (o
+`/proc/cpuinfo` já é o ARM, ver acima); as frequências em `/sys/devices/system/cpu` são as reais;
 `System.getProperty("os.arch")` não é tocado: em app x86 fica `x86_64`/`i686`; em app ARM vale o que a native bridge
 informar no `getAppEnv` (o ndk_translation de 32 bits traz `armv7l`).
 App com bibliotecas x86 que escolhe sozinho qual `.so` extrair pelo `Build.SUPPORTED_ABIS` (SoLoader, ReLinker) pode
 tentar a ARM num processo sem native bridge e falhar: nesse caso, tirar o app da lista.
+
+## GPU de celular (por app, #636)
+
+Para os pacotes marcados de `pc_device_profile_gpu_packages` (ou todo app marcado, no "Todos os apps" com
+`pc_device_profile_gpu_all`=1), `MobileMode.bind` chama `PhoneHardware.applyGpu`, que põe no **ambiente do processo do
+app** (`Os.setenv`, antes de qualquer código do app e antes do primeiro uso de GL/Vulkan; o zygote só pré-carrega o
+driver, sem `eglInitialize` nem `vkCreateInstance`):
+
+| Variável | Quem lê | O que muda |
+|---|---|---|
+| `force_gl_vendor`, `force_gl_renderer` | Mesa, opções driconf de todo driver gallium (o ambiente vence o drirc) | `GL_VENDOR`, `GL_RENDERER` |
+| `MESA_GL_VERSION_INFO_OVERRIDE` | Mesa (nosso fork, `version.c`) | o texto depois do número em `GL_VERSION` (o número continua o real) |
+| `MESA_VK_VENDOR_ID_OVERRIDE`, `_DEVICE_ID_`, `_DEVICE_NAME_`, `_DRIVER_VERSION_`, `_DRIVER_ID_`, `_DRIVER_NAME_`, `_DRIVER_INFO_` | Mesa (nosso fork, `vk_physical_device_override_identity` no `vkGetPhysicalDeviceProperties2` comum: RADV, ANV, hasvk, NVK, Venus) | `vendorID`, `deviceID`, `deviceName`, `driverVersion`, e `driverID`/`driverName`/`driverInfo` de `VkPhysicalDeviceDriverProperties` e `VkPhysicalDeviceVulkan12Properties` |
+| `ANGLE_GL_VENDOR`, `ANGLE_GL_RENDERER` | ANGLE (já existentes no AOSP) | `GL_VENDOR`/`GL_RENDERER` de um app em ANGLE, no formato que o ANGLE usa num celular |
+
+Por ser ambiente do processo, só aquele app e os filhos dele mudam; `debug.mesa.*` (global) não é usado. O Mesa lê o
+ambiente antes das propriedades. O ANGLE e o renderizador de UI do Android (nomes de engine `ANGLE` e
+`android framework`) continuam com os valores reais do Vulkan: escolhem contornos de driver pelo vendor ID. O EGL já
+responde `EGL_VENDOR` "Android" em qualquer aparelho (libEGL do AOSP).
+
+Valores: chaves do perfil `GPU.Vendor`, `GPU.Renderer`, `GPU.GlVersionInfo`, `GPU.VkVendorID`, `GPU.VkDeviceID`,
+`GPU.VkDriverID`, `GPU.VkDriverName`, `GPU.VkDriverInfo`, `GPU.VkDriverVersion`; sem elas (nenhum perfil entregue as
+tem ainda) vale um Adreno 740 (`Qualcomm`, `Adreno (TM) 740`, vendor `0x5143`, device `0x43050a01`, driver Qualcomm
+512.676.0), não conferido em aparelho real.
+
+Limites: a lista de extensões (`GL_EXTENSIONS` com `GL_MESA_*`, extensões Vulkan) e os limites da GPU continuam os
+reais; o GL do próprio app (HWUI em SkiaGL) também vê o Adreno e pode aplicar os contornos de Adreno do Skia. Se um app
+desenhar errado, tirá-lo da lista.
 
 ## Riscos
 

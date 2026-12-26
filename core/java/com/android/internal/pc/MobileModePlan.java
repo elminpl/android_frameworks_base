@@ -126,10 +126,10 @@ public final class MobileModePlan {
     }
 
     /**
-     * Builds the plan for a marked app. With {@code armAbi} the app also reads the ABI lists of an
-     * ARM phone. That part is for the Java side of one app process only: the property file of the
-     * user (native side, shared by every marked app) is built without it, so the dynamic linker
-     * and the native bridge of the app keep the real list.
+     * Builds the plan for a marked app. With {@code armAbi} the app also reads the ABI lists and
+     * the SoC of an ARM phone ({@link PhoneHardware}). That part is for the Java side of one app
+     * process only: the property file of the user (native side, shared by every marked app) is
+     * built without it, so the dynamic linker and the native bridge of the app keep the real list.
      */
     @NonNull
     public static MobileModePlan create(@Nullable DeviceProfile profile, boolean armAbi) {
@@ -143,6 +143,7 @@ public final class MobileModePlan {
         }
         if (armAbi) {
             putArmAbi(props);
+            PhoneHardware.putSoc(props, profile);
         }
         // Only a phone profile hides the PC features. "This PC" (no profile) and a desktop profile
         // (a Googlebook) leave them, so the Play Store offers the desktop apps again.

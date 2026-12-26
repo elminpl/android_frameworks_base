@@ -78,6 +78,9 @@ public final class MobileMode {
                     new DeviceProfileProvider().find(profileId),
                     coreSettings.getString(Settings.Secure.PC_DEVICE_PROFILE_EDITS));
             install(MobileModePlan.create(profile, isArmAbiTarget(packageName, coreSettings)));
+            if (isGpuTarget(packageName, coreSettings)) {
+                PhoneHardware.applyGpu(profile);
+            }
         } catch (Throwable t) {
             Slog.e(TAG, "Mobile mode failed for " + packageName + "; the app keeps the real PC", t);
         }
@@ -120,14 +123,52 @@ public final class MobileMode {
     }
 
     /**
-     * Whether a marked package also sees an ARM processor (ABI lists of {@code Build} and the
-     * {@code ro.*.cpu.abi*} properties of the Java API). The Play packages never do: they pick
-     * native code by the ABI list in their own process and serve every other app.
+     * Whether the package is marked and also sees an ARM processor. Used by the activity manager
+     * when it starts the process, for the native side of the processor (the zygote's
+     * {@code /proc/cpuinfo} view), so it always agrees with {@link #bind}.
+     */
+    public static boolean isArmMarked(@NonNull String packageName, boolean isSystemApp,
+            @Nullable Bundle coreSettings) {
+        return isMarked(packageName, isSystemApp, coreSettings)
+                && isArmAbiTarget(packageName, coreSettings);
+    }
+
+    /**
+     * Whether a marked package also sees an ARM processor (ABI lists and SoC of {@code Build},
+     * the {@code ro.*.cpu.abi*} and SoC properties of the Java API, the ARM {@code /proc/cpuinfo}).
+     * The apps on the ARM list do, and with "all apps" every marked app when
+     * {@code pc_device_profile_arm_abi_all} is on. The Play packages never do: they pick native
+     * code by the ABI list in their own process and serve every other app.
      */
     private static boolean isArmAbiTarget(@NonNull String packageName,
             @NonNull Bundle coreSettings) {
-        return !DEFAULT_PACKAGES.contains(packageName) && isListed(packageName,
-                coreSettings.getString(Settings.Secure.PC_DEVICE_PROFILE_ARM_ABI_PACKAGES));
+        return isHardwareTarget(packageName, coreSettings,
+                Settings.Secure.PC_DEVICE_PROFILE_ARM_ABI_PACKAGES,
+                Settings.Secure.PC_DEVICE_PROFILE_ARM_ABI_ALL);
+    }
+
+    /**
+     * Whether a marked package also sees a phone GPU (#636): the GL and Vulkan identity of
+     * {@link PhoneHardware}. Same rule as the ARM processor, with its own list and switch.
+     */
+    private static boolean isGpuTarget(@NonNull String packageName,
+            @NonNull Bundle coreSettings) {
+        return isHardwareTarget(packageName, coreSettings,
+                Settings.Secure.PC_DEVICE_PROFILE_GPU_PACKAGES,
+                Settings.Secure.PC_DEVICE_PROFILE_GPU_ALL);
+    }
+
+    // A hardware option of a marked package: on its list, or every marked app with "all apps" and
+    // the option's switch on. Never the Play packages.
+    private static boolean isHardwareTarget(@NonNull String packageName,
+            @NonNull Bundle coreSettings, @NonNull String listKey, @NonNull String allKey) {
+        if (DEFAULT_PACKAGES.contains(packageName)) {
+            return false;
+        }
+        final boolean allApps =
+                coreSettings.getInt(Settings.Secure.PC_DEVICE_PROFILE_ALL_APPS, 0) != 0
+                        && coreSettings.getInt(allKey, 0) != 0;
+        return allApps || isListed(packageName, coreSettings.getString(listKey));
     }
 
     private static boolean isListed(String packageName, @Nullable String packages) {

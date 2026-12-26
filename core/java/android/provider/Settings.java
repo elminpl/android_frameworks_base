@@ -8643,6 +8643,32 @@ public final class Settings {
                 "pc_device_profile_arm_abi_packages";
 
         /**
+         * Mobile mode, "all apps": 1 = every app that gets the device also sees an ARM processor,
+         * as if it were on {@link #PC_DEVICE_PROFILE_ARM_ABI_PACKAGES}. 0 or unset = only the apps
+         * on that list. Not used with "selected apps".
+         * @hide
+         */
+        public static final String PC_DEVICE_PROFILE_ARM_ABI_ALL = "pc_device_profile_arm_abi_all";
+
+        /**
+         * Mobile mode: packages that also see a phone GPU, comma separated: the GL vendor,
+         * renderer and version text, and the Vulkan vendor, device, device name and driver, set
+         * in the app's own process for Mesa and ANGLE. Only while the package gets the device.
+         * The Play packages never get it.
+         * @hide
+         */
+        public static final String PC_DEVICE_PROFILE_GPU_PACKAGES =
+                "pc_device_profile_gpu_packages";
+
+        /**
+         * Mobile mode, "all apps": 1 = every app that gets the device also sees a phone GPU, as if
+         * it were on {@link #PC_DEVICE_PROFILE_GPU_PACKAGES}. 0 or unset = only the apps on that
+         * list. Not used with "selected apps".
+         * @hide
+         */
+        public static final String PC_DEVICE_PROFILE_GPU_ALL = "pc_device_profile_gpu_all";
+
+        /**
          * Display > Screen timeout on battery, in milliseconds: the power manager uses it in place
          * of {@link Settings.System#SCREEN_OFF_TIMEOUT} while the PC runs on its battery. Unset or
          * 0 follows {@link Settings.System#SCREEN_OFF_TIMEOUT}.
