@@ -50,6 +50,10 @@ final class BuildSpoofer {
         {"FINGERPRINT", "ro.build.fingerprint"},
         {"TYPE", "ro.build.type"},
         {"TAGS", "ro.build.tags"},
+        // Only in the plan with the ARM processor (PhoneHardware).
+        {"BOARD", "ro.product.board"},
+        {"SOC_MANUFACTURER", "ro.soc.manufacturer"},
+        {"SOC_MODEL", "ro.soc.model"},
     };
 
     /** Build ABI list to the property that feeds it, as in {@code Build}. */

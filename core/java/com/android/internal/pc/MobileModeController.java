@@ -97,6 +97,28 @@ public final class MobileModeController {
     }
 
     /**
+     * With "all apps": whether every app that gets the device also sees an ARM processor, not
+     * only the apps on {@link #getArmAbiPackages}. Off by default.
+     */
+    public boolean isArmAbiAll() {
+        return Settings.Secure.getIntForUser(resolver(),
+                Settings.Secure.PC_DEVICE_PROFILE_ARM_ABI_ALL, 0, mUserId) != 0;
+    }
+
+    /**
+     * Whether the package also sees an ARM processor with the current mode, lists and switches,
+     * whether the mobile mode is on or off: it gets the device and is on the ARM list, or "all
+     * apps" runs with {@link #isArmAbiAll}. The Play packages never do.
+     */
+    public boolean isArmAbiTarget(@NonNull String packageName, boolean isSystemApp) {
+        if (MobileMode.DEFAULT_PACKAGES.contains(packageName)
+                || !isTarget(packageName, isSystemApp)) {
+            return false;
+        }
+        return (isAllApps() && isArmAbiAll()) || getArmAbiPackages().contains(packageName);
+    }
+
+    /**
      * Whether the package gets the device with the current mode and lists, whether the switch is
      * on or off.
      */
@@ -238,6 +260,16 @@ public final class MobileModeController {
         for (String pkg : changed) {
             forceStop(pkg);
         }
+    }
+
+    /**
+     * With "all apps": every app that gets the device also sees an ARM processor, or only the
+     * apps on the ARM list. Like the other "all apps" changes, it closes no app: each one
+     * changes the next time it starts.
+     */
+    public void setArmAbiAll(boolean all) {
+        putInt(Settings.Secure.PC_DEVICE_PROFILE_ARM_ABI_ALL, all ? 1 : 0);
+        putInt(Settings.Secure.PC_DEVICE_PROFILE_GENERATION, readGeneration() + 1);
     }
 
     // The packages in one list and not in the other.

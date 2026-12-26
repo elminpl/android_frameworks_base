@@ -117,6 +117,7 @@ class CoreSettingsObserver extends ContentObserver {
         sSecureSettingToTypeMap.put(Settings.Secure.PC_DEVICE_PROFILE_EXCLUDED, String.class);
         sSecureSettingToTypeMap.put(Settings.Secure.PC_DEVICE_PROFILE_ARM_ABI_PACKAGES,
                 String.class);
+        sSecureSettingToTypeMap.put(Settings.Secure.PC_DEVICE_PROFILE_ARM_ABI_ALL, int.class);
         // add other secure settings here...
 
         sSystemSettingToTypeMap.put(Settings.System.TIME_12_24, String.class);
@@ -283,6 +284,21 @@ class CoreSettingsObserver extends ContentObserver {
                     : user.getBundle(String.valueOf(Context.DEVICE_ID_DEFAULT));
         }
         return MobileMode.isMarked(packageName, isSystemApp, settings);
+    }
+
+    /**
+     * Whether the package is marked by the mobile mode and also sees an ARM processor, from the
+     * cached core settings. False while the user's settings are not loaded yet.
+     */
+    boolean isMobileModeArmTarget(@UserIdInt int userId, String packageName,
+            boolean isSystemApp) {
+        final Bundle settings;
+        synchronized (mLock) {
+            final Bundle user = mCoreSettingsPerUser.get(userId);
+            settings = user == null ? null
+                    : user.getBundle(String.valueOf(Context.DEVICE_ID_DEFAULT));
+        }
+        return MobileMode.isArmMarked(packageName, isSystemApp, settings);
     }
 
     /** The mobile mode profile id of this user, from the cached core settings; null if none. */

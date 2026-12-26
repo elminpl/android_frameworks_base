@@ -2082,6 +2082,12 @@ public final class ProcessList extends ProcessListInternal
                             UserHandle.getUserId(app.uid), app.info.packageName,
                             (app.info.flags & ApplicationInfo.FLAG_SYSTEM) != 0)) {
                 runtimeFlags |= Zygote.MOBILE_MODE;
+                if (mService.mCoreSettingsObserver.isMobileModeArmTarget(
+                        UserHandle.getUserId(app.uid), app.info.packageName,
+                        (app.info.flags & ApplicationInfo.FLAG_SYSTEM) != 0)) {
+                    // Its /proc/cpuinfo is the ARM CPU list (native side of the ARM processor).
+                    runtimeFlags |= Zygote.MOBILE_MODE_ARM_CPU;
+                }
                 // The zygote reads these before it forks the app (native property overlay).
                 final int mobileModeUser = UserHandle.getUserId(app.uid);
                 mMobileModeProps.ensureWritten(mobileModeUser,

@@ -361,6 +361,7 @@ enum RuntimeFlags : uint32_t {
     AUDIT_OUTGOING_TRANSACTIONS = 1 << 27,
     ALLOW_TEXT_RELOCATIONS = 1 << 28,
     MOBILE_MODE = 1 << 29,
+    MOBILE_MODE_ARM_CPU = 1 << 30,
 };
 
 // Houdini's ARM linker asks the host linker for the app's target SDK and refuses libraries with
@@ -1889,6 +1890,27 @@ static void MaskSelinuxEnforce() {
     }
 }
 
+// Mobile mode, ARM processor (#636): the marked app reads an ARM CPU list as /proc/cpuinfo, the one
+// the ARM translators already give ARM code (pc-arm-cpuinfo.sh in the device tree writes it with
+// every CPU of this PC). Only in the app's own mount namespace; a missing list (no translator in the
+// image) only skips this, and the app reads the real file.
+#if defined(__LP64__)
+static constexpr const char* kArmCpuinfo = "/system/etc/berberis/cpuinfo.arm64.txt";
+#else
+static constexpr const char* kArmCpuinfo = "/system/lib/arm/cpuinfo";
+#endif
+static constexpr const char* kCpuinfoFile = "/proc/cpuinfo";
+
+static void ShowArmCpuinfo() {
+    if (access(kArmCpuinfo, R_OK) != 0) {
+        ALOGW("Mobile mode: %s missing, /proc/cpuinfo not replaced", kArmCpuinfo);
+        return;
+    }
+    if (!BindMount(kArmCpuinfo, kCpuinfoFile)) {
+        ALOGW("Mobile mode: cannot replace %s: %s", kCpuinfoFile, strerror(errno));
+    }
+}
+
 static void BindMountStorageToLowerFs(const userid_t user_id, const uid_t uid,
     const char* dir_name, const char* package, fail_fn_t fail_fn) {
     bool hasSdcardFs = IsSdcardfsUsed();
@@ -2018,9 +2040,13 @@ static void SpecializeCommon(JNIEnv* env, uid_t uid, gid_t gid, jintArray gids, 
     // app mount namespace set up above.
     if ((runtime_flags & RuntimeFlags::MOBILE_MODE) != 0) {
         MaskSelinuxEnforce();
+        if ((runtime_flags & RuntimeFlags::MOBILE_MODE_ARM_CPU) != 0) {
+            ShowArmCpuinfo();
+        }
         android::ApplyPcPropOverlay(multiuser_get_user_id(uid));
         runtime_flags &= ~RuntimeFlags::MOBILE_MODE;
     }
+    runtime_flags &= ~RuntimeFlags::MOBILE_MODE_ARM_CPU;
 
     // If this zygote isn't root, it won't be able to create a process group,
     // since the directory is owned by root.

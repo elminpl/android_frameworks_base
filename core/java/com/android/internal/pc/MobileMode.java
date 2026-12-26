@@ -120,14 +120,35 @@ public final class MobileMode {
     }
 
     /**
-     * Whether a marked package also sees an ARM processor (ABI lists of {@code Build} and the
-     * {@code ro.*.cpu.abi*} properties of the Java API). The Play packages never do: they pick
-     * native code by the ABI list in their own process and serve every other app.
+     * Whether the package is marked and also sees an ARM processor. Used by the activity manager
+     * when it starts the process, for the native side of the processor (the zygote's
+     * {@code /proc/cpuinfo} view), so it always agrees with {@link #bind}.
+     */
+    public static boolean isArmMarked(@NonNull String packageName, boolean isSystemApp,
+            @Nullable Bundle coreSettings) {
+        return isMarked(packageName, isSystemApp, coreSettings)
+                && isArmAbiTarget(packageName, coreSettings);
+    }
+
+    /**
+     * Whether a marked package also sees an ARM processor (ABI lists and SoC of {@code Build},
+     * the {@code ro.*.cpu.abi*} and SoC properties of the Java API, the ARM {@code /proc/cpuinfo}).
+     * The apps on the ARM list do, and with "all apps" every marked app when
+     * {@code pc_device_profile_arm_abi_all} is on. The Play packages never do: they pick native
+     * code by the ABI list in their own process and serve every other app.
      */
     private static boolean isArmAbiTarget(@NonNull String packageName,
             @NonNull Bundle coreSettings) {
-        return !DEFAULT_PACKAGES.contains(packageName) && isListed(packageName,
+        if (DEFAULT_PACKAGES.contains(packageName)) {
+            return false;
+        }
+        return isAllAppsArm(coreSettings) || isListed(packageName,
                 coreSettings.getString(Settings.Secure.PC_DEVICE_PROFILE_ARM_ABI_PACKAGES));
+    }
+
+    private static boolean isAllAppsArm(@NonNull Bundle coreSettings) {
+        return coreSettings.getInt(Settings.Secure.PC_DEVICE_PROFILE_ALL_APPS, 0) != 0
+                && coreSettings.getInt(Settings.Secure.PC_DEVICE_PROFILE_ARM_ABI_ALL, 0) != 0;
     }
 
     private static boolean isListed(String packageName, @Nullable String packages) {
