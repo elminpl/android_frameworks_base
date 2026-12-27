@@ -134,6 +134,7 @@ static struct {
     jmethodID interceptKeyBeforeDispatching;
     jmethodID dispatchUnhandledKey;
     jmethodID onPointerDownOutsideFocus;
+    jmethodID interceptDeskScroll;
     jmethodID getVirtualKeyQuietTimeMillis;
     jmethodID getExcludedDeviceNames;
     jmethodID getInputPortAssociations;
@@ -478,6 +479,7 @@ public:
     void pokeUserActivity(nsecs_t eventTime, int32_t eventType,
                           ui::LogicalDisplayId displayId, int32_t keyCode) override;
     void onPointerDownOutsideFocus(const sp<IBinder>& touchedToken) override;
+    bool interceptDeskScroll(ui::LogicalDisplayId displayId, float vscroll, nsecs_t when) override;
     void setPointerCapture(const PointerCaptureRequest& request) override;
     void notifyDropWindow(const sp<IBinder>& token, vec2 location, vec2 rawLocation) override;
     void notifyDeviceInteraction(int32_t deviceId, nsecs_t timestamp,
@@ -2225,6 +2227,19 @@ void NativeInputManager::onPointerDownOutsideFocus(const sp<IBinder>& touchedTok
     checkAndClearExceptionFromCallback(env, "onPointerDownOutsideFocus");
 }
 
+bool NativeInputManager::interceptDeskScroll(ui::LogicalDisplayId displayId, float vscroll,
+                                             nsecs_t /*when*/) {
+    ATRACE_CALL();
+    JNIEnv* env = jniEnv();
+    const jboolean used = env->CallBooleanMethod(mServiceObj, gServiceClassInfo.interceptDeskScroll,
+                                                 static_cast<jint>(displayId.val()),
+                                                 static_cast<jfloat>(vscroll));
+    if (checkAndClearExceptionFromCallback(env, "interceptDeskScroll")) {
+        return false;
+    }
+    return used;
+}
+
 void NativeInputManager::setPointerCapture(const PointerCaptureRequest& request) {
     { // acquire lock
         std::scoped_lock _l(mLock);
@@ -3964,6 +3979,9 @@ int register_android_server_InputManager(JNIEnv* env) {
 
     GET_METHOD_ID(gServiceClassInfo.onPointerDownOutsideFocus, clazz,
             "onPointerDownOutsideFocus", "(Landroid/os/IBinder;)V");
+
+    GET_METHOD_ID(gServiceClassInfo.interceptDeskScroll, clazz,
+            "interceptDeskScroll", "(IF)Z");
 
     GET_METHOD_ID(gServiceClassInfo.getVirtualKeyQuietTimeMillis, clazz,
             "getVirtualKeyQuietTimeMillis", "()I");

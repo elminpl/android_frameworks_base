@@ -2045,21 +2045,6 @@ public final class InputManager {
     }
 
     /**
-     * PC (#486): hands a Ctrl+Meta+wheel scroll to the desks. The system switches desks, one step
-     * for each notch of the wheel.
-     *
-     * @return true when the scroll was used and the window must not scroll with it
-     * @hide
-     */
-    public boolean handleDeskScroll(float vscroll, int displayId) {
-        try {
-            return mIm.handleDeskScroll(vscroll, displayId);
-        } catch (RemoteException e) {
-            throw e.rethrowFromSystemServer();
-        }
-    }
-
-    /**
      * Shows or hides the mouse pointer of a display. Events keep flowing, only the drawing is
      * affected. The state stays until it is set back, so whoever hides it must show it again.
      * @hide
