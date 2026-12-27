@@ -18,6 +18,7 @@ package com.android.systemui.statusbar.phone;
 
 import android.annotation.NonNull;
 import android.content.Context;
+import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Rect;
 import android.graphics.Region;
@@ -128,6 +129,15 @@ public final class ShadeTouchableRegionManager implements Dumpable {
         initResources();
         configurationController.addCallback(new ConfigurationListener() {
             @Override
+            public void onConfigChanged(Configuration newConfig) {
+                // Rotation can change the desktop shade's bounds without changing its state.
+                initResources();
+                if (mIsDesktopStatusBarEnabled && mNotificationShadeWindowView != null) {
+                    updateTouchableRegion();
+                }
+            }
+
+            @Override
             public void onDensityOrFontScaleChanged() {
                 initResources();
             }
@@ -197,11 +207,18 @@ public final class ShadeTouchableRegionManager implements Dumpable {
         mPrimaryBouncerInteractor = primaryBouncerInteractor;
         mAlternateBouncerInteractor = alternateBouncerInteractor;
         mOnComputeInternalInsetsListener = this::onComputeInternalInsets;
+        if (StatusBarForDesktop.isEnabled() && SceneContainerFlag.isEnabled()) {
+            javaAdapter.alwaysCollectFlow(mPrimaryBouncerInteractor.isShowing(),
+                    ignored -> updateDesktopAuthenticationRegion());
+            javaAdapter.alwaysCollectFlow(mAlternateBouncerInteractor.isVisible(),
+                    ignored -> updateDesktopAuthenticationRegion());
+        }
     }
 
     protected void setup(@NonNull View notificationShadeWindowView) {
         mNotificationShadeWindowView = notificationShadeWindowView;
         mNotificationPanelView = mNotificationShadeWindowView.findViewById(R.id.notification_panel);
+        updateDesktopAuthenticationRegion();
     }
 
     @Override
@@ -271,6 +288,9 @@ public final class ShadeTouchableRegionManager implements Dumpable {
                 // make sure our state is sensible
                 mForceCollapsedUntilLayout = false;
             }
+            updateTouchableRegion();
+        } else if (mIsDesktopStatusBarEnabled) {
+            // Lock screen and bouncer transitions can keep the observer registered.
             updateTouchableRegion();
         }
     }
@@ -350,11 +370,18 @@ public final class ShadeTouchableRegionManager implements Dumpable {
      * Set the touchable portion of the status bar based on what elements are visible.
      */
     public void updateTouchableRegion() {
+        if (mNotificationShadeWindowView == null) {
+            return;
+        }
         final boolean shouldObserve = mIsDesktopStatusBarEnabled
                 ? shouldObserveForDesktop()
                 : shouldObserveForStandardMode();
 
         if (shouldObserve == mShouldAdjustInsets) {
+            if (shouldObserve && mIsDesktopStatusBarEnabled) {
+                // The region may have changed even though the listener is still needed.
+                mNotificationShadeWindowView.requestLayout();
+            }
             return;
         }
 
@@ -364,19 +391,29 @@ public final class ShadeTouchableRegionManager implements Dumpable {
             mNotificationShadeWindowView.requestLayout();
         } else {
             observer.removeOnComputeInternalInsetsListener(mOnComputeInternalInsetsListener);
+            // Schedule traversal to publish the default insets after dropping the listener.
+            if (mIsDesktopStatusBarEnabled) {
+                mNotificationShadeWindowView.requestLayout();
+            }
         }
         mShouldAdjustInsets = shouldObserve;
     }
 
-    /**
-     * Determines if we need to compute custom insets when in desktop mode.
-     */
+    /** Re-evaluate the listener when authentication changes independently of scene transitions. */
+    private void updateDesktopAuthenticationRegion() {
+        if (mIsDesktopStatusBarEnabled && mNotificationShadeWindowView != null) {
+            updateTouchableRegion();
+        }
+    }
+
+    /** Determines if we need to compute custom insets when in desktop mode. */
     private boolean shouldObserveForDesktop() {
         return mNotificationShadeWindowView != null
                 && (mHeadsUpManager.hasPinnedHeadsUp()
                 || mHeadsUpManager.isHeadsUpAnimatingAwayValue()
                 || mShadeBounds != null
-                || !mIsSceneGone);
+                || !mIsSceneGone
+                || shouldMakeEntireScreenTouchable());
     }
 
     /**
@@ -439,9 +476,16 @@ public final class ShadeTouchableRegionManager implements Dumpable {
     @VisibleForTesting
     boolean shouldMakeEntireScreenTouchable() {
         if (mIsDesktopStatusBarEnabled) {
-            // In desktop mode, the shade window never covers the entire screen's touchable area,
-            // as the status bar is in a separate window.
-            return false;
+            // Desktop shade overlays must not intercept touches outside their bounds.
+            // The lock screen and authentication UI are full-screen, however. Use FRAME
+            // so that their touch region also follows the window after rotation.
+            boolean sceneEnabled = SceneContainerFlag.isEnabled();
+            return shouldUseFullDesktopAuthenticationRegion(
+                    mPrimaryBouncerInteractor.isShowing().getValue(),
+                    mAlternateBouncerInteractor.isVisibleState(),
+                    sceneEnabled && mSceneInteractor.getCurrentSceneAsState().equals(Scenes.Lockscreen),
+                    sceneEnabled && mSceneInteractor.getCurrentOverlays().getValue()
+                            .contains(Overlays.Bouncer));
         }
 
         // The touchable region is always the full area when expanded, whether we're showing the
@@ -463,6 +507,12 @@ public final class ShadeTouchableRegionManager implements Dumpable {
                 || mUnlockedScreenOffAnimationController.isAnimationPlaying();
     }
 
+    @VisibleForTesting
+    static boolean shouldUseFullDesktopAuthenticationRegion(boolean primaryBouncer,
+            boolean alternateBouncer, boolean lockscreen, boolean bouncerOverlay) {
+        return primaryBouncer || alternateBouncer || lockscreen || bouncerOverlay;
+    }
+
     private void onHeadsUpAnimatingAwayStateChanged(boolean headsUpAnimatingAway) {
         if (!headsUpAnimatingAway) {
             updateTouchableRegionAfterLayout();
@@ -471,8 +521,12 @@ public final class ShadeTouchableRegionManager implements Dumpable {
         }
     }
 
-    private void onComputeInternalInsets(ViewTreeObserver.InternalInsetsInfo info) {
+    @VisibleForTesting
+    void onComputeInternalInsets(ViewTreeObserver.InternalInsetsInfo info) {
         if (shouldMakeEntireScreenTouchable()) {
+            if (mIsDesktopStatusBarEnabled) {
+                info.touchableRegion.setEmpty();
+            }
             info.setTouchableInsets(ViewTreeObserver.InternalInsetsInfo.TOUCHABLE_INSETS_FRAME);
             return;
         }

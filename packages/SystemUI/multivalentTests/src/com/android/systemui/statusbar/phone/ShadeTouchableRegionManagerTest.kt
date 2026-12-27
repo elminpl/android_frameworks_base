@@ -20,6 +20,7 @@ import android.content.res.Configuration
 import android.content.testableContext
 import android.graphics.Rect
 import android.platform.test.annotations.EnableFlags
+import android.view.ViewTreeObserver
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.compose.animation.scene.ObservableTransitionState.Idle
@@ -215,6 +216,70 @@ class ShadeTouchableRegionManagerTest : SysuiTestCase() {
             openShadeOverlay(Overlays.QuickSettingsShade)
 
             assertThat(underTest.shouldMakeEntireScreenTouchable()).isFalse()
+        }
+
+    @Test
+    fun fullDesktopAuthenticationRegion_onlyForAuthentication() {
+        assertThat(ShadeTouchableRegionManager.shouldUseFullDesktopAuthenticationRegion(
+            false, false, false, false)).isFalse()
+        assertThat(ShadeTouchableRegionManager.shouldUseFullDesktopAuthenticationRegion(
+            true, false, false, false)).isTrue()
+        assertThat(ShadeTouchableRegionManager.shouldUseFullDesktopAuthenticationRegion(
+            false, true, false, false)).isTrue()
+        assertThat(ShadeTouchableRegionManager.shouldUseFullDesktopAuthenticationRegion(
+            false, false, true, false)).isTrue()
+        assertThat(ShadeTouchableRegionManager.shouldUseFullDesktopAuthenticationRegion(
+            false, false, false, true)).isTrue()
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SCENE_CONTAINER, Flags.FLAG_DUAL_SHADE)
+    fun entireScreenTouchable_desktopMode_lockscreen() =
+        kosmos.runTest {
+            enableStatusBarForDesktop()
+            lockDevice()
+            runCurrent()
+            assertThat(underTest.shouldMakeEntireScreenTouchable()).isTrue()
+            val info = ViewTreeObserver.InternalInsetsInfo()
+            info.touchableRegion.set(0, 0, 1000, 500)
+            underTest.onComputeInternalInsets(info)
+            val expected = ViewTreeObserver.InternalInsetsInfo()
+            expected.setTouchableInsets(ViewTreeObserver.InternalInsetsInfo.TOUCHABLE_INSETS_FRAME)
+            assertThat(info).isEqualTo(expected)
+
+            // Recompute after changing orientation while locked; FRAME, not stale coordinates.
+            configurationController.onConfigurationChanged(Configuration().apply {
+                orientation = Configuration.ORIENTATION_PORTRAIT
+            })
+            runCurrent()
+            underTest.onComputeInternalInsets(info)
+            assertThat(info).isEqualTo(expected)
+
+            unlockDevice()
+            runCurrent()
+            shadeInteractor.setShadeOverlayBounds(null)
+            assertThat(underTest.shouldMakeEntireScreenTouchable()).isFalse()
+            underTest.onComputeInternalInsets(info)
+            expected.setTouchableInsets(ViewTreeObserver.InternalInsetsInfo.TOUCHABLE_INSETS_REGION)
+            assertThat(info).isEqualTo(expected)
+        }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SCENE_CONTAINER, Flags.FLAG_DUAL_SHADE)
+    fun entireScreenTouchable_desktopMode_occludedBouncer() =
+        kosmos.runTest {
+            enableStatusBarForDesktop()
+            sceneInteractor.changeScene(Scenes.Occluded, "test")
+            sceneContainerRepository.setTransitionState(flowOf(Idle(Scenes.Occluded)))
+            runCurrent()
+            assertThat(underTest.shouldMakeEntireScreenTouchable()).isFalse()
+
+            sceneInteractor.showOverlay(Overlays.Bouncer, "test")
+            sceneContainerRepository.setTransitionState(
+                flowOf(Idle(Scenes.Occluded, currentOverlays = setOf(Overlays.Bouncer)))
+            )
+            runCurrent()
+            assertThat(underTest.shouldMakeEntireScreenTouchable()).isTrue()
         }
 
     @Test
