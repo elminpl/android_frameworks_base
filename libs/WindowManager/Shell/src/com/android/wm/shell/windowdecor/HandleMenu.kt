@@ -671,11 +671,13 @@ private constructor(
         // PC: one "Move to Desktop N" button for each other desk, right after "Move to new desk".
         private val moveToDeskButtons: List<HandleMenuActionButton> =
             otherDesks.mapIndexed { index, (deskId, number) ->
+                // The buttons go in the same layout as "Move to new desk", right after it.
+                val deskButtons = newDeskBtn.parent as ViewGroup
                 val button =
                     LayoutInflater.from(context)
                         .inflate(
                             R.layout.desktop_mode_window_decor_handle_menu_desk_button,
-                            moreActionsPill,
+                            deskButtons,
                             false,
                         ) as HandleMenuActionButton
                 val label = context.getString(R.string.handle_menu_move_to_desk_text, number)
@@ -685,7 +687,7 @@ private constructor(
                     windowDecorationActions.onMoveToDesk(taskInfo, deskId)
                     onHandleMenuClicked?.invoke()
                 }
-                moreActionsPill.addView(button, moreActionsPill.indexOfChild(newDeskBtn) + 1 + index)
+                deskButtons.addView(button, deskButtons.indexOfChild(newDeskBtn) + 1 + index)
                 button
             }
 
