@@ -7173,6 +7173,7 @@ class DesktopTasksController(
     /** Called when a task's info changes. */
     fun onTaskInfoChanged(taskInfo: RunningTaskInfo) {
         val repository = userRepositories.getProfile(taskInfo.userId)
+        desktopImmersiveController.dropStaleImmersiveState(taskInfo)
         val inImmersive = repository.isTaskInFullImmersiveState(taskInfo.taskId)
         val requestingImmersive = taskInfo.requestingImmersive
         enterImmersiveOnRequest(taskInfo, inImmersive, requestingImmersive)

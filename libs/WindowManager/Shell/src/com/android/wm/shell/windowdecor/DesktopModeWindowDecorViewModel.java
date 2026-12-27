@@ -665,6 +665,9 @@ public class DesktopModeWindowDecorViewModel implements WindowDecorViewModel,
             removeTaskFromEventReceiver(oldTaskInfo.displayId);
             incrementEventReceiverTasks(taskInfo.displayId);
         }
+        // The header and the bars follow the full immersive state: drop a stale one before the
+        // relayout reads it (#606).
+        mDesktopImmersiveController.dropStaleImmersiveState(taskInfo);
         // Pass the current global focus status to avoid updates outside of a ShellTransition.
         decoration.relayout(
                 taskInfo, decoration.getHasGlobalFocus(), decoration.getExclusionRegion());

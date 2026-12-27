@@ -142,8 +142,10 @@ class DesktopImmersiveController(
                 "Cannot start exit because transition(s) already in progress: %s",
                 pendingImmersiveTransitions,
             )
+            deferExitIfAppStopped(taskInfo, reason)
             return
         }
+        deferredExits.remove(taskInfo.taskId)
 
         val wct =
             WindowContainerTransaction().apply {
@@ -531,7 +533,72 @@ class DesktopImmersiveController(
             pendingImmersiveTransitions.remove(pendingTransition)
         }
         updateBars()
+        retryDeferredExits()
     }
+
+    /**
+     * The tasks whose app stopped requesting immersive while another immersive transition ran,
+     * with the reason of the exit. The app does not ask again, so the exit would never happen.
+     */
+    private val deferredExits = mutableMapOf<Int, ExitReason>()
+
+    private fun deferExitIfAppStopped(taskInfo: RunningTaskInfo, reason: ExitReason) {
+        if (reason != ExitReason.APP_NOT_IMMERSIVE) return
+        deferredExits[taskInfo.taskId] = reason
+    }
+
+    /** Starts the exits that [deferredExits] held, once no immersive transition is running. */
+    private fun retryDeferredExits() {
+        if (inProgress || deferredExits.isEmpty()) return
+        val repository = desktopUserRepositories.current
+        val retries = deferredExits.toMap()
+        deferredExits.clear()
+        retries.forEach { (taskId, reason) ->
+            val taskInfo = shellTaskOrganizer.getRunningTaskInfo(taskId) ?: return@forEach
+            if (!taskInfo.isFreeform || taskInfo.requestingImmersive) return@forEach
+            if (!repository.isTaskInFullImmersiveState(taskId)) return@forEach
+            logV("Retrying the exit of task#%d held by a running transition", taskId)
+            moveTaskToNonImmersive(taskInfo, reason)
+        }
+    }
+
+    /**
+     * Drops the full immersive state of a window whose bounds no longer fill its display. The
+     * state is set when the entry transition is ready and cleared when the exit one is; an exit
+     * whose transition carried no change for the task, or that went to another desk, left it set
+     * with the bounds already restored: the window lost its header and the bars stayed hidden
+     * for a window that is not full screen (#606). Not while an immersive transition of the task
+     * runs, whose bounds are on their way.
+     *
+     * @return whether the state was dropped.
+     */
+    fun dropStaleImmersiveState(taskInfo: RunningTaskInfo): Boolean {
+        if (!taskInfo.isFreeform || !taskInfo.isVisible) return false
+        val repository = desktopUserRepositories.getProfile(taskInfo.userId)
+        if (!repository.isTaskInFullImmersiveState(taskInfo.taskId)) return false
+        if (pendingImmersiveTransitions.any { it.taskId == taskInfo.taskId }) return false
+        val layout = displayController.getDisplayLayout(taskInfo.displayId) ?: return false
+        val bounds = taskInfo.configuration.windowConfiguration.bounds
+        if (bounds.isFullScreenOf(layout.width(), layout.height())) return false
+        logV(
+            "Task#%d is in full immersive with bounds %s, not full screen: dropping the state",
+            taskInfo.taskId,
+            bounds,
+        )
+        repository.setTaskInFullImmersiveState(
+            displayId = taskInfo.displayId,
+            taskId = taskInfo.taskId,
+            immersive = false,
+        )
+        repository.removeBoundsBeforeFullImmersive(taskInfo.taskId)
+        updateBars()
+        return true
+    }
+
+    /** Whether these bounds cover a display of [displayWidth] x [displayHeight], either way up. */
+    private fun Rect.isFullScreenOf(displayWidth: Int, displayHeight: Int): Boolean =
+        (width() >= displayWidth && height() >= displayHeight) ||
+            (width() >= displayHeight && height() >= displayWidth)
 
     private fun getImmersiveTransition(transition: IBinder) =
         pendingImmersiveTransitions.firstOrNull { it.transition == transition }
