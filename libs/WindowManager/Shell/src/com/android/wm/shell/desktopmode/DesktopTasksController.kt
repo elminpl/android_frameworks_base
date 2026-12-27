@@ -3360,7 +3360,7 @@ class DesktopTasksController(
 
     fun isMaximizedToStableBoundsEdges(displayId: Int, taskBounds: Rect): Boolean {
         val displayLayout = displayController.getDisplayLayout(displayId) ?: return false
-        val stableBounds = Rect().also { displayLayout.getStableBounds(it) }
+        val stableBounds = Rect().also { displayLayout.getStableBoundsForDesktopMode(it) }
         return isTaskBoundsEqual(taskBounds, stableBounds)
     }
 
