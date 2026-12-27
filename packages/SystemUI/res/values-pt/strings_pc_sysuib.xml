@@ -19,4 +19,5 @@
     <string name="quick_settings_pc_tablet_mode_label">Modo tablet</string>
     <string name="quick_settings_pc_mobile_mode_label">Modo celular</string>
     <string name="quick_settings_pc_mobile_mode_this_pc">Este PC</string>
+    <string name="pc_status_power_options_description">Opções de energia</string>
 </resources>
