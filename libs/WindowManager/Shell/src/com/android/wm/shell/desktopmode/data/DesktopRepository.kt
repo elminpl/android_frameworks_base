@@ -960,6 +960,15 @@ class DesktopRepository(
      *   an explicit desk id instead of using this function and defaulting to the active one.
      */
     fun setTaskInFullImmersiveState(displayId: Int, taskId: Int, immersive: Boolean) {
+        if (!immersive) {
+            // Leaving full immersive must not depend on the desk being the active one: a desk that
+            // went inactive meanwhile (lock, desk switch) would keep the state for good, and the
+            // window would lose its header and hide the bars with its bounds already restored.
+            desksSequence()
+                .filter { it.fullImmersiveTaskId == taskId }
+                .forEach { it.fullImmersiveTaskId = null }
+            return
+        }
         val activeDesk = desktopData.getActiveDesk(displayId) ?: return
         setTaskInFullImmersiveStateInDesk(
             deskId = activeDesk.deskId,
