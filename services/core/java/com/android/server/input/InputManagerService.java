@@ -3109,6 +3109,12 @@ public class InputManagerService extends IInputManager.Stub
         }
     }
 
+    // Native callback. PC (#486): a Ctrl+Meta+wheel scroll, true when it is used for the desks.
+    @SuppressWarnings("unused")
+    private boolean interceptDeskScroll(int displayId, float vscroll) {
+        return mKeyGestureController.handleDeskScroll(vscroll, displayId);
+    }
+
     // Native callback.
     @SuppressWarnings("unused")
     private void onPointerDownOutsideFocus(IBinder touchedToken) {
