@@ -536,7 +536,8 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
                 mDesktopConfig, inSyncWithTransition,
                 mLockTaskChangeListener.isTaskLocked(),
                 /* occludingElementsCalculator = */ () -> getOccludingElements(),
-                mDecorThemeUtilFactory);
+                mDecorThemeUtilFactory,
+                isTaskMaximized(taskInfo));
 
         final Configuration newConfig = mRelayoutParams.mWindowDecorConfig;
 
@@ -998,6 +999,12 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
         ));
     }
 
+    /** Whether the task fills its display's stable bounds (maximized); false without a display. */
+    private boolean isTaskMaximized(ActivityManager.RunningTaskInfo taskInfo) {
+        final DisplayLayout displayLayout = mDisplayController.getDisplayLayout(taskInfo.displayId);
+        return displayLayout != null && DesktopModeUtils.isTaskMaximized(taskInfo, displayLayout);
+    }
+
     /** Update the view holder for app header. */
     private void updateAppHeaderViewHolder(boolean inFullImmersive, boolean hasGlobalFocus) {
         if (!isAppHeader(mWindowDecorViewHolder)) return;
@@ -1102,6 +1109,38 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
             boolean isTaskLocked,
             Supplier<List<OccludingElement>> occludingElementsCalculator,
             DecorThemeUtil.Factory decorThemeUtilFactory) {
+        updateRelayoutParams(relayoutParams, context, taskInfo, splitScreenController,
+                applyStartTransactionOnDraw, shouldSetTaskVisibilityPositionAndCrop,
+                isStatusBarVisible, isKeyguardVisibleAndOccluded, inFullImmersiveMode, isDragging,
+                displayInsetsState, hasGlobalFocus, displayExclusionRegion,
+                shouldIgnoreCornerRadius, shouldExcludeCaptionFromAppBounds, desktopConfig,
+                inSyncWithTransition, isTaskLocked, occludingElementsCalculator,
+                decorThemeUtilFactory,
+                /* isTaskMaximized= */ false);
+    }
+
+    static void updateRelayoutParams(
+            RelayoutParams relayoutParams,
+            Context context,
+            ActivityManager.RunningTaskInfo taskInfo,
+            SplitScreenController splitScreenController,
+            boolean applyStartTransactionOnDraw,
+            boolean shouldSetTaskVisibilityPositionAndCrop,
+            boolean isStatusBarVisible,
+            boolean isKeyguardVisibleAndOccluded,
+            boolean inFullImmersiveMode,
+            boolean isDragging,
+            @NonNull InsetsState displayInsetsState,
+            boolean hasGlobalFocus,
+            @NonNull Region displayExclusionRegion,
+            boolean shouldIgnoreCornerRadius,
+            boolean shouldExcludeCaptionFromAppBounds,
+            DesktopConfig desktopConfig,
+            boolean inSyncWithTransition,
+            boolean isTaskLocked,
+            Supplier<List<OccludingElement>> occludingElementsCalculator,
+            DecorThemeUtil.Factory decorThemeUtilFactory,
+            boolean isTaskMaximized) {
         final int captionLayoutId = getDesktopModeWindowDecorLayoutId(taskInfo.getWindowingMode());
         final boolean isAppHeader =
                 captionLayoutId == R.layout.desktop_mode_app_header;
@@ -1208,7 +1247,10 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
             // stolen when motion event exits caption view.
             relayoutParams.mInputFeatures |= WindowManager.LayoutParams.INPUT_FEATURE_SPY;
         }
-        if (isAppHeader
+        // PC (#567): a maximized task gets no shadow, border or rounded corners. They reach past
+        // or into its bounds and keep the window behind it and the wallpaper being composed
+        // every frame, which costs a 4K monitor composed by the client most of its frame time.
+        if (isAppHeader && !isTaskMaximized
                 && desktopConfig.useWindowShadow(/* isFocusedWindow= */ hasGlobalFocus)) {
             if (DesktopExperienceFlags.ENABLE_FREEFORM_BOX_SHADOWS_V2.isTrue()) {
                 // Shadows are same for light and dark theme.
@@ -1266,9 +1308,10 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
         relayoutParams.mWindowDecorConfig = windowDecorConfig;
 
         if (desktopConfig.useRoundedCorners()) {
-            relayoutParams.mCornerRadiusId = shouldIgnoreCornerRadius ? Resources.ID_NULL :
-                    getCornerRadiusId(relayoutParams.mLayoutResId);
+            relayoutParams.mCornerRadiusId = shouldIgnoreCornerRadius || isTaskMaximized
+                    ? Resources.ID_NULL : getCornerRadiusId(relayoutParams.mLayoutResId);
         }
+        relayoutParams.mClearShadowsAndCorners = isAppHeader && isTaskMaximized;
         // Set opaque background for all freeform tasks to prevent freeform tasks below
         // from being visible if freeform task window above is translucent.
         // Otherwise if fluid resize is enabled, add a background to freeform tasks.
