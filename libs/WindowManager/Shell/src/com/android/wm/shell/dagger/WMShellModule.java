@@ -2083,7 +2083,7 @@ public abstract class WMShellModule {
             @ShellMainThread ShellExecutor mainExecutor,
             DesktopState desktopState,
             DeviceStateManager deviceStateManager,
-            Lazy<DesktopTasksController> desktopTasksController
+            @DynamicOverride Lazy<DesktopTasksController> desktopTasksController
     ) {
         if (!desktopState.canEnterDesktopMode()) {
             return Optional.empty();
