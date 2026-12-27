@@ -586,7 +586,8 @@ final class KeyGestureController {
     public void systemRunning() {
         mWindowManagerInternal = LocalServices.getService(WindowManagerInternal.class);
         mSettingsObserver.observe();
-        mAppLaunchShortcutManager.init();
+        mAppLaunchShortcutManager.init(mHandler,
+                mInputGestureManager::blockListBookmarkedTriggers);
         mInputGestureManager.init(mAppLaunchShortcutManager.getBookmarks());
         initKeyGestures();
         mIoHandler.sendEmptyMessage(MSG_LOAD_ALL_USER_CUSTOM_GESTURES);

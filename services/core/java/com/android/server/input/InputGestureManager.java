@@ -516,7 +516,7 @@ final class InputGestureManager {
         }
     }
 
-    private void blockListBookmarkedTriggers(List<InputGestureData> bookmarks) {
+    void blockListBookmarkedTriggers(List<InputGestureData> bookmarks) {
         synchronized (mGestureLock) {
             for (InputGestureData bookmark : bookmarks) {
                 mBlockListedTriggers.add(bookmark.getTrigger());

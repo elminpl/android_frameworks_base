@@ -25,13 +25,16 @@ import android.content.res.TypedArray;
 import android.content.res.XmlResourceParser;
 import android.hardware.input.AppLaunchData;
 import android.hardware.input.InputGestureData;
+import android.hardware.input.InputManager;
 import android.hardware.input.KeyGestureEvent;
+import android.os.Handler;
 import android.os.RemoteException;
 import android.text.TextUtils;
 import android.util.IndentingPrintWriter;
 import android.util.Log;
 import android.util.LongSparseArray;
 import android.util.SparseArray;
+import android.view.InputDevice;
 import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
 
@@ -44,10 +47,11 @@ import org.xmlpull.v1.XmlPullParserException;
 
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 /**
  * Manages quick launch app shortcuts by parsing {@code bookmarks.xml} and intercepting the
@@ -104,22 +108,84 @@ final class AppLaunchShortcutManager {
     private final Context mContext;
     private boolean mSearchKeyShortcutPending = false;
     private boolean mConsumeSearchKeyUp = true;
-    private final Map<InputGestureData.Trigger, InputGestureData> mBookmarks = new HashMap<>();
+    // Concurrent: bookmarks that need the virtual keyboard are added after boot on the handler
+    // thread while keys are already being intercepted.
+    private final Map<InputGestureData.Trigger, InputGestureData> mBookmarks =
+            new ConcurrentHashMap<>();
 
     @SuppressLint("MissingPermission")
     AppLaunchShortcutManager(Context context) {
         mContext = context;
     }
 
-    public void init() {
-        loadShortcuts();
+    /**
+     * Loads the bookmarks. A bookmark given only as a character needs the key character map of
+     * the virtual keyboard, which InputReader adds only after its first scan of /dev/input. A slow
+     * input device (hp_accel takes about 1.4 s to open) delays that scan past systemRunning(), so
+     * those bookmarks are loaded once the virtual keyboard is added and then passed to
+     * {@code onLateBookmarks} on {@code handler}.
+     */
+    public void init(Handler handler, Consumer<List<InputGestureData>> onLateBookmarks) {
+        KeyCharacterMap virtualKcm = findVirtualKeyboardKcm();
+        boolean skippedBookmarks = loadShortcuts(virtualKcm);
+        if (!skippedBookmarks || virtualKcm != null) {
+            return;
+        }
+        Log.i(TAG, "Virtual keyboard not added yet, loading character bookmarks later");
+        loadShortcutsWhenVirtualKeyboardIsAdded(handler, onLateBookmarks);
     }
 
-    private void loadShortcuts() {
+    @Nullable
+    private KeyCharacterMap findVirtualKeyboardKcm() {
+        InputManager im = mContext.getSystemService(InputManager.class);
+        InputDevice virtualKeyboard =
+                im == null ? null : im.getInputDevice(KeyCharacterMap.VIRTUAL_KEYBOARD);
+        return virtualKeyboard == null ? null : virtualKeyboard.getKeyCharacterMap();
+    }
+
+    private void loadShortcutsWhenVirtualKeyboardIsAdded(Handler handler,
+            Consumer<List<InputGestureData>> onLateBookmarks) {
+        InputManager im = mContext.getSystemService(InputManager.class);
+        if (im == null) {
+            return;
+        }
+        InputManager.InputDeviceListener listener = new InputManager.InputDeviceListener() {
+            private boolean mLoaded;
+
+            @Override
+            public void onInputDeviceAdded(int deviceId) {
+                KeyCharacterMap virtualKcm = findVirtualKeyboardKcm();
+                if (mLoaded || virtualKcm == null) {
+                    return;
+                }
+                mLoaded = true;
+                im.unregisterInputDeviceListener(this);
+                loadShortcuts(virtualKcm);
+                onLateBookmarks.accept(getBookmarks());
+            }
+
+            @Override
+            public void onInputDeviceRemoved(int deviceId) {
+            }
+
+            @Override
+            public void onInputDeviceChanged(int deviceId) {
+            }
+        };
+        im.registerInputDeviceListener(listener, handler);
+        // The virtual keyboard may have been added before the listener was registered.
+        handler.post(() -> listener.onInputDeviceAdded(KeyCharacterMap.VIRTUAL_KEYBOARD));
+    }
+
+    /**
+     * @return true when a bookmark given only as a character was skipped because
+     * {@code virtualKcm} is null.
+     */
+    private boolean loadShortcuts(@Nullable KeyCharacterMap virtualKcm) {
+        boolean skippedBookmarks = false;
         try {
             XmlResourceParser parser = mContext.getResources().getXml(R.xml.bookmarks);
             XmlUtils.beginDocument(parser, TAG_BOOKMARKS);
-            KeyCharacterMap virtualKcm = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD);
 
             while (true) {
                 XmlUtils.nextElement(parser);
@@ -148,6 +214,11 @@ final class AppLaunchShortcutManager {
                     modifierState = a.getInt(R.styleable.Bookmark_modifierState, 0);
                 } finally {
                     a.recycle();
+                }
+                if (keycode == KeyEvent.KEYCODE_UNKNOWN && !TextUtils.isEmpty(shortcut)
+                        && virtualKcm == null) {
+                    skippedBookmarks = true;
+                    continue;
                 }
                 if (keycode == KeyEvent.KEYCODE_UNKNOWN && !TextUtils.isEmpty(shortcut)) {
                     // Fetch keycode using shortcut char
@@ -196,6 +267,7 @@ final class AppLaunchShortcutManager {
         } catch (XmlPullParserException | IOException e) {
             Log.e(TAG, "Got exception parsing bookmarks.", e);
         }
+        return skippedBookmarks;
     }
 
     public void registerShortcutKey(long shortcutCode, IShortcutService shortcutService)
