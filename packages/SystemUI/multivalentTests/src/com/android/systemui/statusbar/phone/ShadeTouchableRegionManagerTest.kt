@@ -219,6 +219,38 @@ class ShadeTouchableRegionManagerTest : SysuiTestCase() {
 
     @Test
     @EnableFlags(Flags.FLAG_SCENE_CONTAINER, Flags.FLAG_DUAL_SHADE)
+    fun entireScreenTouchable_desktopMode_lockscreen() =
+        kosmos.runTest {
+            enableStatusBarForDesktop()
+            lockDevice()
+            runCurrent()
+            assertThat(underTest.shouldMakeEntireScreenTouchable()).isTrue()
+
+            unlockDevice()
+            runCurrent()
+            assertThat(underTest.shouldMakeEntireScreenTouchable()).isFalse()
+        }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SCENE_CONTAINER, Flags.FLAG_DUAL_SHADE)
+    fun entireScreenTouchable_desktopMode_occludedBouncer() =
+        kosmos.runTest {
+            enableStatusBarForDesktop()
+            sceneInteractor.changeScene(Scenes.Occluded, "test")
+            sceneContainerRepository.setTransitionState(flowOf(Idle(Scenes.Occluded)))
+            runCurrent()
+            assertThat(underTest.shouldMakeEntireScreenTouchable()).isFalse()
+
+            sceneInteractor.showOverlay(Overlays.Bouncer, "test")
+            sceneContainerRepository.setTransitionState(
+                flowOf(Idle(Scenes.Occluded, currentOverlays = setOf(Overlays.Bouncer)))
+            )
+            runCurrent()
+            assertThat(underTest.shouldMakeEntireScreenTouchable()).isTrue()
+        }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SCENE_CONTAINER, Flags.FLAG_DUAL_SHADE)
     fun calculateTouchableRegionForDesktop_sceneGone_isEmpty() =
         kosmos.runTest {
             enableStatusBarForDesktop()

@@ -18,6 +18,7 @@ package com.android.systemui.statusbar.phone;
 
 import android.annotation.NonNull;
 import android.content.Context;
+import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Rect;
 import android.graphics.Region;
@@ -127,6 +128,15 @@ public final class ShadeTouchableRegionManager implements Dumpable {
         mContext = context;
         initResources();
         configurationController.addCallback(new ConfigurationListener() {
+            @Override
+            public void onConfigChanged(Configuration newConfig) {
+                // Rotation can change the desktop shade's bounds without changing its state.
+                initResources();
+                if (mIsDesktopStatusBarEnabled && mNotificationShadeWindowView != null) {
+                    updateTouchableRegion();
+                }
+            }
+
             @Override
             public void onDensityOrFontScaleChanged() {
                 initResources();
@@ -272,6 +282,9 @@ public final class ShadeTouchableRegionManager implements Dumpable {
                 mForceCollapsedUntilLayout = false;
             }
             updateTouchableRegion();
+        } else if (mIsDesktopStatusBarEnabled) {
+            // Lock screen and bouncer transitions can keep the observer registered.
+            updateTouchableRegion();
         }
     }
 
@@ -355,6 +368,10 @@ public final class ShadeTouchableRegionManager implements Dumpable {
                 : shouldObserveForStandardMode();
 
         if (shouldObserve == mShouldAdjustInsets) {
+            if (shouldObserve && mIsDesktopStatusBarEnabled) {
+                // The region may have changed even though the listener is still needed.
+                mNotificationShadeWindowView.requestLayout();
+            }
             return;
         }
 
@@ -439,9 +456,15 @@ public final class ShadeTouchableRegionManager implements Dumpable {
     @VisibleForTesting
     boolean shouldMakeEntireScreenTouchable() {
         if (mIsDesktopStatusBarEnabled) {
-            // In desktop mode, the shade window never covers the entire screen's touchable area,
-            // as the status bar is in a separate window.
-            return false;
+            // Desktop shade overlays must not intercept touches outside their bounds.
+            // The lock screen and authentication UI are full-screen, however. Use FRAME
+            // so that their touch region also follows the window after rotation.
+            return mPrimaryBouncerInteractor.isShowing().getValue()
+                    || mAlternateBouncerInteractor.isVisibleState()
+                    || (SceneContainerFlag.isEnabled()
+                        && (mSceneInteractor.getCurrentSceneAsState().equals(Scenes.Lockscreen)
+                            || mSceneInteractor.getCurrentOverlays().getValue()
+                                .contains(Overlays.Bouncer)));
         }
 
         // The touchable region is always the full area when expanded, whether we're showing the
