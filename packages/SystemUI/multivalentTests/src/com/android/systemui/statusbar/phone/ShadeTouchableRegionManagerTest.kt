@@ -234,20 +234,24 @@ class ShadeTouchableRegionManagerTest : SysuiTestCase() {
 
     @Test
     @EnableFlags(Flags.FLAG_SCENE_CONTAINER, Flags.FLAG_DUAL_SHADE)
-    fun entireScreenTouchable_desktopMode_lockscreen() =
+    fun touchableRegion_desktopMode_lockscreen_excludesStatusBar() =
         kosmos.runTest {
             enableStatusBarForDesktop()
             lockDevice()
+            shadeInteractor.setShadeOverlayBounds(null)
             runCurrent()
-            assertThat(underTest.shouldMakeEntireScreenTouchable()).isTrue()
+            assertThat(underTest.shouldMakeEntireScreenTouchable()).isFalse()
+            val statusBarHeight = SystemBarUtils.getStatusBarHeight(mContext)
+            val expected = ViewTreeObserver.InternalInsetsInfo()
+            expected.setTouchableInsets(ViewTreeObserver.InternalInsetsInfo.TOUCHABLE_INSETS_REGION)
+            expected.touchableRegion.set(0, statusBarHeight, 1000, 1000)
+
             val info = ViewTreeObserver.InternalInsetsInfo()
             info.touchableRegion.set(0, 0, 1000, 500)
             underTest.onComputeInternalInsets(info)
-            val expected = ViewTreeObserver.InternalInsetsInfo()
-            expected.setTouchableInsets(ViewTreeObserver.InternalInsetsInfo.TOUCHABLE_INSETS_FRAME)
             assertThat(info).isEqualTo(expected)
 
-            // Recompute after changing orientation while locked; FRAME, not stale coordinates.
+            // Recompute after changing orientation while locked; no stale coordinates.
             configurationController.onConfigurationChanged(Configuration().apply {
                 orientation = Configuration.ORIENTATION_PORTRAIT
             })
@@ -257,29 +261,31 @@ class ShadeTouchableRegionManagerTest : SysuiTestCase() {
 
             unlockDevice()
             runCurrent()
-            shadeInteractor.setShadeOverlayBounds(null)
-            assertThat(underTest.shouldMakeEntireScreenTouchable()).isFalse()
             underTest.onComputeInternalInsets(info)
-            expected.setTouchableInsets(ViewTreeObserver.InternalInsetsInfo.TOUCHABLE_INSETS_REGION)
+            expected.touchableRegion.setEmpty()
             assertThat(info).isEqualTo(expected)
         }
 
     @Test
     @EnableFlags(Flags.FLAG_SCENE_CONTAINER, Flags.FLAG_DUAL_SHADE)
-    fun entireScreenTouchable_desktopMode_occludedBouncer() =
+    fun calculateTouchableRegionForDesktop_bouncerOverGone_belowStatusBar() =
         kosmos.runTest {
             enableStatusBarForDesktop()
-            sceneInteractor.changeScene(Scenes.Occluded, "test")
-            sceneContainerRepository.setTransitionState(flowOf(Idle(Scenes.Occluded)))
+            lockDevice()
+            unlockDevice()
+            shadeInteractor.setShadeOverlayBounds(null)
             runCurrent()
-            assertThat(underTest.shouldMakeEntireScreenTouchable()).isFalse()
+            assertThat(underTest.calculateTouchableRegionForDesktop()).isEmpty()
 
             sceneInteractor.showOverlay(Overlays.Bouncer, "test")
             sceneContainerRepository.setTransitionState(
-                flowOf(Idle(Scenes.Occluded, currentOverlays = setOf(Overlays.Bouncer)))
+                flowOf(Idle(Scenes.Gone, currentOverlays = setOf(Overlays.Bouncer)))
             )
             runCurrent()
-            assertThat(underTest.shouldMakeEntireScreenTouchable()).isTrue()
+            assertThat(underTest.shouldMakeEntireScreenTouchable()).isFalse()
+            val statusBarHeight = SystemBarUtils.getStatusBarHeight(mContext)
+            assertThat(underTest.calculateTouchableRegionForDesktop())
+                .containsExactly(Rect(0, statusBarHeight, 1000, 1000))
         }
 
     @Test

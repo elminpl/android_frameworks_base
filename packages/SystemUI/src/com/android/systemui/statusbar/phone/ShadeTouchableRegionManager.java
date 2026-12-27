@@ -340,15 +340,16 @@ public final class ShadeTouchableRegionManager implements Dumpable {
     @VisibleForTesting
     List<Rect> calculateTouchableRegionForDesktop() {
         final List<Rect> touchableRects = new ArrayList<>();
-        if (mShadeBounds != null && mIsSceneGone) {
-            touchableRects.add(mShadeBounds);
-        } else if (!mIsSceneGone) {
+        if (!mIsSceneGone || isDesktopAuthenticationShowing()) {
+            // Computed from the current window size on every pass, so it follows rotation.
             touchableRects.add(
                     new Rect(
                             /* left= */ 0,
                             /* top= */ mStatusBarHeight,
                             /* right= */ mNotificationShadeWindowView.getWidth(),
                             /* bottom= */ mNotificationShadeWindowView.getHeight()));
+        } else if (mShadeBounds != null) {
+            touchableRects.add(mShadeBounds);
         }
 
         final Region headsUpTouchableRegion = mHeadsUpManager.getTouchableRegion();
@@ -413,7 +414,7 @@ public final class ShadeTouchableRegionManager implements Dumpable {
                 || mHeadsUpManager.isHeadsUpAnimatingAwayValue()
                 || mShadeBounds != null
                 || !mIsSceneGone
-                || shouldMakeEntireScreenTouchable());
+                || isDesktopAuthenticationShowing());
     }
 
     /**
@@ -476,16 +477,10 @@ public final class ShadeTouchableRegionManager implements Dumpable {
     @VisibleForTesting
     boolean shouldMakeEntireScreenTouchable() {
         if (mIsDesktopStatusBarEnabled) {
-            // Desktop shade overlays must not intercept touches outside their bounds.
-            // The lock screen and authentication UI are full-screen, however. Use FRAME
-            // so that their touch region also follows the window after rotation.
-            boolean sceneEnabled = SceneContainerFlag.isEnabled();
-            return shouldUseFullDesktopAuthenticationRegion(
-                    mPrimaryBouncerInteractor.isShowing().getValue(),
-                    mAlternateBouncerInteractor.isVisibleState(),
-                    sceneEnabled && mSceneInteractor.getCurrentSceneAsState().equals(Scenes.Lockscreen),
-                    sceneEnabled && mSceneInteractor.getCurrentOverlays().getValue()
-                            .contains(Overlays.Bouncer));
+            // In desktop mode, the shade window never covers the entire screen's touchable area,
+            // as the status bar is in a separate window. The lock screen and authentication UI
+            // get the whole area below it from calculateTouchableRegionForDesktop().
+            return false;
         }
 
         // The touchable region is always the full area when expanded, whether we're showing the
@@ -507,6 +502,17 @@ public final class ShadeTouchableRegionManager implements Dumpable {
                 || mUnlockedScreenOffAnimationController.isAnimationPlaying();
     }
 
+    /** Whether the lock screen or an authentication UI is showing on the desktop shade. */
+    private boolean isDesktopAuthenticationShowing() {
+        boolean sceneEnabled = SceneContainerFlag.isEnabled();
+        return shouldUseFullDesktopAuthenticationRegion(
+                mPrimaryBouncerInteractor.isShowing().getValue(),
+                mAlternateBouncerInteractor.isVisibleState(),
+                sceneEnabled && mSceneInteractor.getCurrentSceneAsState().equals(Scenes.Lockscreen),
+                sceneEnabled && mSceneInteractor.getCurrentOverlays().getValue()
+                        .contains(Overlays.Bouncer));
+    }
+
     @VisibleForTesting
     static boolean shouldUseFullDesktopAuthenticationRegion(boolean primaryBouncer,
             boolean alternateBouncer, boolean lockscreen, boolean bouncerOverlay) {
@@ -524,9 +530,6 @@ public final class ShadeTouchableRegionManager implements Dumpable {
     @VisibleForTesting
     void onComputeInternalInsets(ViewTreeObserver.InternalInsetsInfo info) {
         if (shouldMakeEntireScreenTouchable()) {
-            if (mIsDesktopStatusBarEnabled) {
-                info.touchableRegion.setEmpty();
-            }
             info.setTouchableInsets(ViewTreeObserver.InternalInsetsInfo.TOUCHABLE_INSETS_FRAME);
             return;
         }
