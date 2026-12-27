@@ -327,7 +327,7 @@ class DeskSwitchTransitionHandler(
                         )
                         .spring(
                             property = DeskSwitchAnimationUtils.DeskAlphaProperty(fadeInTx),
-                            toPosition = 1f,
+                            toPosition = DeskSwitchAnimationUtils.ALPHA_SPRING_SCALE,
                             config = FADE_IN_SPRING_CONFIG,
                         )
                         .withEndActions({
