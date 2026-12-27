@@ -149,7 +149,8 @@ public class DisplayController {
                     continue;
                 }
                 mDisplays.valueAt(i).setPcTaskbarAutoHide(
-                        DisplayLayout.isPcTaskbarAutoHide(mContext, display));
+                        DisplayLayout.isPcTaskbarAutoHide(mContext, display),
+                        DisplayLayout.isPcAutoHideMaximizedOnly(mContext));
             }
         }
     }
@@ -616,8 +617,8 @@ public class DisplayController {
             mDisplayLayout.setInsets(mContext.getResources(), state);
         }
 
-        private void setPcTaskbarAutoHide(boolean autoHide) {
-            mDisplayLayout.setPcTaskbarAutoHide(mContext.getResources(), autoHide);
+        private void setPcTaskbarAutoHide(boolean autoHide, boolean maximizedOnly) {
+            mDisplayLayout.setPcTaskbarAutoHide(mContext.getResources(), autoHide, maximizedOnly);
         }
     }
 

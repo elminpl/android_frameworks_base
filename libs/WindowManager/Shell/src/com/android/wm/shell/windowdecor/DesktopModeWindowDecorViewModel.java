@@ -484,7 +484,8 @@ public class DesktopModeWindowDecorViewModel implements WindowDecorViewModel,
         mDesktopUserRepositories = desktopUserRepositories;
         mShellController = shellController;
         mDisplayController = displayController;
-        mPcBarAttachReporter = new PcBarAttachReporter(context, displayController, mainHandler);
+        mPcBarAttachReporter = new PcBarAttachReporter(context, displayController, taskOrganizer,
+                mainHandler);
         mDisplayInsetsController = displayInsetsController;
         mSyncQueue = syncQueue;
         mTransitions = transitions;
@@ -657,6 +658,7 @@ public class DesktopModeWindowDecorViewModel implements WindowDecorViewModel,
             SurfaceControl taskSurface,
             SurfaceControl.Transaction startT,
             SurfaceControl.Transaction finishT) {
+        mPcBarAttachReporter.updateFilled(taskInfo.taskId);
         if (!shouldCreateWindowDecor(taskInfo)) return false;
         createWindowDecoration(taskInfo, taskSurface, startT, finishT);
         return true;
@@ -664,6 +666,7 @@ public class DesktopModeWindowDecorViewModel implements WindowDecorViewModel,
 
     @Override
     public void onTaskInfoChanged(RunningTaskInfo taskInfo) {
+        mPcBarAttachReporter.updateFilled(taskInfo.taskId);
         final WindowDecorationWrapper decoration = mWindowDecorByTaskId.get(taskInfo.taskId);
         if (decoration == null) return;
         final RunningTaskInfo oldTaskInfo = decoration.getTaskInfo();
@@ -686,6 +689,7 @@ public class DesktopModeWindowDecorViewModel implements WindowDecorViewModel,
 
     @Override
     public void onTaskVanished(RunningTaskInfo taskInfo) {
+        mPcBarAttachReporter.updateFilled(taskInfo.taskId);
         // A task vanishing doesn't necessarily mean the task was closed, it could also mean its
         // windowing mode changed. We're only interested in closing tasks so checking whether
         // its info still exists in the task organizer is one way to disambiguate.
@@ -706,6 +710,7 @@ public class DesktopModeWindowDecorViewModel implements WindowDecorViewModel,
             SurfaceControl taskSurface,
             SurfaceControl.Transaction startT,
             SurfaceControl.Transaction finishT) {
+        mPcBarAttachReporter.updateFilled(taskInfo.taskId);
         final WindowDecorationWrapper decoration = mWindowDecorByTaskId.get(taskInfo.taskId);
         if (!shouldCreateWindowDecor(taskInfo)) {
             if (decoration != null) {
@@ -1332,6 +1337,7 @@ public class DesktopModeWindowDecorViewModel implements WindowDecorViewModel,
     @Override
     public void onUserChange(int userId) {
         mDesktopTilingDecorViewModel.onUserChange(userId);
+        mPcBarAttachReporter.onUserChanged();
     }
 
     @Override

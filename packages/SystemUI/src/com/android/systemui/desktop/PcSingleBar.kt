@@ -47,14 +47,15 @@ object PcSingleBar {
         Settings.Secure.getIntForUser(context.contentResolver, SETTING, 0, user) != 0
 
     /**
-     * The single bar and top bar auto hide values the status bar window of this process was made
-     * with, or null before it is made. The window reads them once, when SystemUI starts, which can
-     * be on the login screen (user 0) before the switch to the person; [PcSingleBarRestartStartable]
-     * compares the person's layout with these, not with a later read (#531).
+     * The single bar, top bar auto hide and (with that one) maximized only values the status bar
+     * window of this process was made with, or null before it is made. The window reads them once,
+     * when SystemUI starts, which can be on the login screen (user 0) before the switch to the
+     * person; [PcSingleBarRestartStartable] compares the person's layout with these, not with a
+     * later read (#531).
      */
     @Volatile
     @JvmStatic
-    var windowMadeWith: Pair<Boolean, Boolean>? = null
+    var windowMadeWith: Triple<Boolean, Boolean, Boolean>? = null
 
     /**
      * Whether this is a PC (android.hardware.type.pc), whatever the bar layout. Not the screen

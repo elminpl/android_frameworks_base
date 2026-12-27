@@ -92,8 +92,12 @@ public class DisplayLayout {
     private boolean mHasStatusBar = false;
     private int mNavBarFrameHeight = 0;
     private int mTaskbarFrameHeight = 0;
-    // A PC's taskbar auto hides (Settings.Secure pc_taskbar_autohide): it reserves no space.
+    // A PC's taskbar and top bar auto hide (Settings.Secure pc_taskbar_autohide and
+    // pc_top_bar_autohide): they reserve no space. With pc_autohide_maximized_only they hide only
+    // for a window that fills the screen, so only the maximize bounds take their space.
+    private boolean mPcAutoHideMaximizedOnly = false;
     private boolean mPcTaskbarAutoHide = false;
+    private boolean mPcTopBarAutoHide = false;
     // Height in dp of a PC's taskbar as the launcher lays it out (the bar and, when it floats, the
     // gap under it), or 0 to use the framework's taskbar height.
     private float mPcTaskbarHeightDp = 0;
@@ -202,9 +206,11 @@ public class DisplayLayout {
         // bar and the top bar's auto hide reserve no top bar there either, and the maximize bounds
         // stop above the taskbar's own height, as on the built-in display (#283).
         mPcTaskbarAutoHide = isPcTaskbarAutoHide(context, rawDisplay);
+        mPcAutoHideMaximizedOnly = isPcAutoHideMaximizedOnly(context);
+        mPcTopBarAutoHide = isPcTopBarAutoHide(context);
         mPcTaskbarHeightDp = getPcTaskbarHeightDp(context, rawDisplay);
         init(info, context.getResources(), hasNavigationBar,
-                hasStatusBar && !isPcSingleBar(context) && !isPcTopBarAutoHide(context));
+                hasStatusBar && !isPcSingleBar(context) && !reservesNoPcTopBar());
     }
 
     /**
@@ -217,10 +223,11 @@ public class DisplayLayout {
         DisplayInfo info = new DisplayInfo();
         rawDisplay.getDisplayInfo(info);
         mPcTaskbarAutoHide = isPcTaskbarAutoHide(context, rawDisplay);
+        mPcAutoHideMaximizedOnly = isPcAutoHideMaximizedOnly(context);
+        mPcTopBarAutoHide = isPcTopBarAutoHide(context);
         mPcTaskbarHeightDp = getPcTaskbarHeightDp(context, rawDisplay);
         init(info, context.getResources(), hasNavigationBar(info, context, displayId),
-                hasStatusBar(displayId) && !isPcSingleBar(context)
-                        && !isPcTopBarAutoHide(context));
+                hasStatusBar(displayId) && !isPcSingleBar(context) && !reservesNoPcTopBar());
     }
 
     /**
@@ -232,6 +239,18 @@ public class DisplayLayout {
      */
     public static final String PC_TASKBAR_AUTO_HIDE = "pc_taskbar_autohide";
     private static final String PC_TOP_BAR_AUTO_HIDE = "pc_top_bar_autohide";
+
+    /**
+     * Whether both hide only for a window that fills the screen (Settings.Secure, off when unset),
+     * so the other windows keep clear of them ({@link #getMaximizeBounds}). One value for every
+     * display. Followed as the auto hide of each bar is.
+     */
+    private static final String PC_AUTO_HIDE_MAXIMIZED_ONLY = "pc_autohide_maximized_only";
+
+    /** Settings.Secure pc_autohide_maximized_only of the current user. */
+    public static boolean isPcAutoHideMaximizedOnly(Context context) {
+        return readPcSetting(context, PC_AUTO_HIDE_MAXIMIZED_ONLY);
+    }
 
     /** Settings.Secure pc_taskbar_autohide of the current user for {@code display}. */
     public static boolean isPcTaskbarAutoHide(Context context, @Nullable Display display) {
@@ -272,9 +291,13 @@ public class DisplayLayout {
         return Settings.Secure.getIntForUser(resolver, name, def, UserHandle.USER_CURRENT);
     }
 
-    /** Whether the Settings.Secure {@code key} is the taskbar's auto hide of some display. */
+    /**
+     * Whether the Settings.Secure {@code key} is the taskbar's auto hide of some display, or what
+     * the bars hide for.
+     */
     public static boolean isPcTaskbarAutoHideKey(@Nullable String key) {
         return key != null && (key.equals(PC_TASKBAR_AUTO_HIDE)
+                || key.equals(PC_AUTO_HIDE_MAXIMIZED_ONLY)
                 || key.startsWith(PC_TASKBAR_AUTO_HIDE + "_"));
     }
 
@@ -282,12 +305,23 @@ public class DisplayLayout {
      * Follows a change of a PC taskbar's auto hide: the desktop's maximize bounds leave the
      * taskbar's height out again, or stop leaving it out, without a new layout (#298).
      */
-    public void setPcTaskbarAutoHide(Resources res, boolean autoHide) {
-        if (mPcTaskbarAutoHide == autoHide) {
+    public void setPcTaskbarAutoHide(Resources res, boolean autoHide, boolean maximizedOnly) {
+        // With the top bar's auto hide on, SystemUI restarts for the second one: until it does, the
+        // layout keeps the top bar it was made with.
+        if (mPcTopBarAutoHide) {
+            maximizedOnly = mPcAutoHideMaximizedOnly;
+        }
+        if (mPcTaskbarAutoHide == autoHide && mPcAutoHideMaximizedOnly == maximizedOnly) {
             return;
         }
         mPcTaskbarAutoHide = autoHide;
+        mPcAutoHideMaximizedOnly = maximizedOnly;
         recalcInsets(res);
+    }
+
+    /** An auto hidden top bar that hides over any window: no window keeps clear of it. */
+    private boolean reservesNoPcTopBar() {
+        return mPcTopBarAutoHide && !mPcAutoHideMaximizedOnly;
     }
 
     private static boolean isPcTopBarAutoHide(Context context) {
@@ -367,7 +401,9 @@ public class DisplayLayout {
         mReverseDefaultRotation = dl.mReverseDefaultRotation;
         mNavBarFrameHeight = dl.mNavBarFrameHeight;
         mTaskbarFrameHeight = dl.mTaskbarFrameHeight;
+        mPcAutoHideMaximizedOnly = dl.mPcAutoHideMaximizedOnly;
         mPcTaskbarAutoHide = dl.mPcTaskbarAutoHide;
+        mPcTopBarAutoHide = dl.mPcTopBarAutoHide;
         mPcTaskbarHeightDp = dl.mPcTaskbarHeightDp;
         mCaptionBarHeight = dl.mCaptionBarHeight;
         mNonDecorInsets.set(dl.mNonDecorInsets);
@@ -411,12 +447,16 @@ public class DisplayLayout {
         }
         mNavBarFrameHeight = getNavigationBarFrameHeight(res, mWidth, mHeight, mRotation,
                 mInsetsState);
-        mTaskbarFrameHeight = mPcTaskbarAutoHide ? 0
+        mTaskbarFrameHeight = mPcTaskbarAutoHide && !mPcAutoHideMaximizedOnly ? 0
                 : mPcTaskbarHeightDp > 0
                         // The display's own density (#486): the shell's resources have the
                         // built-in display's, and a monitor's taskbar is laid out at its own.
                         ? Math.round(mPcTaskbarHeightDp * density())
                         : SystemBarUtils.getTaskbarHeight(res);
+        if (mPcTaskbarAutoHide && mPcAutoHideMaximizedOnly && mHasNavigationBar) {
+            // It reports no inset, but stays shown over any window that does not fill the screen.
+            mStableInsets.bottom = Math.max(mStableInsets.bottom, mTaskbarFrameHeight);
+        }
         mCaptionBarHeight = res.getDimensionPixelSize(
                 SystemBarUtils.getDesktopViewAppHeaderHeightId());
     }
@@ -560,6 +600,29 @@ public class DisplayLayout {
     public void getStableBounds(Rect outBounds) {
         outBounds.set(0, 0, mWidth, mHeight);
         outBounds.inset(mStableInsets);
+    }
+
+    /**
+     * Gets the bounds of a maximized window: the desktop's stable bounds, and the space of a PC's
+     * bars that auto hide only for such a window. Any other window, a snapped one too, has the bars
+     * shown beside it and stays in the stable bounds.
+     */
+    public void getMaximizeBounds(Rect outBounds) {
+        getStableBoundsForDesktopMode(outBounds);
+        if (!mPcAutoHideMaximizedOnly) {
+            return;
+        }
+        if (mPcTopBarAutoHide) {
+            outBounds.top = mNonDecorInsets.top;
+        }
+        if (mPcTaskbarAutoHide) {
+            outBounds.bottom = mHeight - mNonDecorInsets.bottom;
+        }
+    }
+
+    /** Whether a PC's bars auto hide only for a window that fills the screen, as last followed. */
+    public boolean isPcAutoHideMaximizedOnly() {
+        return mPcAutoHideMaximizedOnly;
     }
 
     /** Predicts the calculated stable bounds when in Desktop Mode. */

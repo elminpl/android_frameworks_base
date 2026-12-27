@@ -219,7 +219,7 @@ object PcBarSettings {
     /**
      * Auto hide of the top bar of the two bars layout: it hides until the pointer reaches the
      * screen's top edge, and reserves no space while hidden. The single bar has no top bar and
-     * ignores it. Off when unset.
+     * ignores it. Off when unset. [AUTO_HIDE_MAXIMIZED_ONLY] says when it hides.
      *
      * Both replace pc_bar_autohide, which hid the two bars together: the settings database copies
      * its value to each of them once, when it upgrades (SettingsProvider, version 239), and keeps
@@ -228,11 +228,27 @@ object PcBarSettings {
     const val TOP_BAR_AUTO_HIDE = "pc_top_bar_autohide"
 
     /**
+     * Whether the bars that auto hide do so only while a window fills the screen
+     * ([WINDOW_FILLS_SCREEN]), with a slide. A maximized window then takes their space, and every
+     * other window stays clear of them (the shell's DisplayLayout). Off when unset: they hide over
+     * anything, at once. One value for both bars of every display. Launcher3's PcDisplaySettings,
+     * the shell's DisplayLayout and Settings keep the same name.
+     */
+    const val AUTO_HIDE_MAXIMIZED_ONLY = "pc_autohide_maximized_only"
+
+    /**
      * Settings.System, written by the launcher's taskbar while its auto hide is on: 1 while the
      * taskbar is shown over the apps, 0 while it is hidden. The status window of the single bar on
      * the same display follows it ([barRevealedKey]).
      */
     const val BAR_REVEALED = "pc_bar_revealed"
+
+    /**
+     * Settings.System, written by the shell (PcBarAttachReporter) while [AUTO_HIDE_MAXIMIZED_ONLY]
+     * is on: 1 while a window seen on the display fills it (a maximized or fullscreen one). Without
+     * one, the auto hidden top bar and taskbar stay shown ([windowFillsScreenKey]).
+     */
+    const val WINDOW_FILLS_SCREEN = "pc_window_fills_screen"
 
     /**
      * Settings.System, written by the launcher's taskbar: width in pixels of the 3 navigation
@@ -352,6 +368,11 @@ object PcBarSettings {
     @JvmStatic
     fun isTaskbarAutoHideOnDisplay(context: Context, displayId: Int): Boolean =
         readDisplayOption(context, TASKBAR_AUTO_HIDE, displayId, 0) != 0
+
+    @JvmStatic
+    @JvmOverloads
+    fun isAutoHideMaximizedOnly(context: Context, user: Int = UserHandle.USER_CURRENT): Boolean =
+        read(context, AUTO_HIDE_MAXIMIZED_ONLY, 0, user)
 
     /** The top bar's auto hide, where the layout has a top bar: not the single bar. */
     @JvmStatic
@@ -509,6 +530,18 @@ object PcBarSettings {
 
     /** Each display's taskbar reports its own ([BAR_REVEALED], #486). */
     @JvmStatic fun barRevealedKey(displayId: Int): String = keyOfDisplay(BAR_REVEALED, displayId)
+
+    @JvmStatic
+    fun windowFillsScreenKey(displayId: Int): String = keyOfDisplay(WINDOW_FILLS_SCREEN, displayId)
+
+    @JvmStatic
+    fun isScreenFilled(context: Context, displayId: Int): Boolean =
+        Settings.System.getIntForUser(
+            context.contentResolver,
+            windowFillsScreenKey(displayId),
+            0,
+            UserHandle.USER_CURRENT,
+        ) != 0
 
     @JvmStatic
     fun isBarRevealed(context: Context, displayId: Int): Boolean =
