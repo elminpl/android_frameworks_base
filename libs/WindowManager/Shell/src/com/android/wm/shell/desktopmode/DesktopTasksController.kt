@@ -2319,6 +2319,7 @@ class DesktopTasksController(
                 shellTaskOrganizer.getRunningTaskInfo(it)
             }
         if (tasks.isEmpty()) return null
+        rememberTabletUiParkedDesk(repository, deskId, displayId, userId, tasks)
         tasks.forEach { task ->
             snapController.removeTaskIfTiled(displayId, task.taskId)
             addMoveToFullscreenChanges(
@@ -2331,6 +2332,10 @@ class DesktopTasksController(
             // The display is becoming fullscreen: the task inherits it.
             wct.setWindowingMode(task.token, WINDOWING_MODE_UNDEFINED)
         }
+        // They are fullscreen root tasks outside the desk root from now on, and a repository entry
+        // for a task that is not a child of its desk makes every restore fail. They come back
+        // with [addRestoreTabletUiDeskTasksChanges].
+        tasks.forEach { repository.removeTaskFromDesk(deskId, it.taskId) }
         return performDesktopExitCleanUp(
             wct = wct,
             deskId = deskId,
@@ -2341,6 +2346,147 @@ class DesktopTasksController(
             shouldEndUpAtHome = false,
             exitReason = ExitReason.UNKNOWN_EXIT,
         )
+    }
+
+    /**
+     * PC (#486): what the tablet UI took out of a desk, kept to put it back when the display goes
+     * desktop-first again: the expanded tasks front to back with their bounds, and the tasks that
+     * were minimized, which stay in the desk's minimization root.
+     */
+    private data class TabletUiParkedDesk(
+        val deskId: Int,
+        val userId: Int,
+        val expanded: List<TabletUiParkedTask>,
+        val minimized: List<TabletUiParkedTask>,
+    )
+
+    private data class TabletUiParkedTask(
+        val taskId: Int,
+        val bounds: Rect,
+        val boundsBeforeSnapOrMaximize: Rect?,
+    )
+
+    private val tabletUiParkedDesks = mutableMapOf<Int, TabletUiParkedDesk>()
+
+    /**
+     * PC (#486): remembers the desk [deskId] before the tablet UI takes its [expanded] tasks out of
+     * it.
+     */
+    private fun rememberTabletUiParkedDesk(
+        repository: DesktopRepository,
+        deskId: Int,
+        displayId: Int,
+        userId: Int,
+        expanded: List<RunningTaskInfo>,
+    ) {
+        fun park(task: RunningTaskInfo) =
+            TabletUiParkedTask(
+                taskId = task.taskId,
+                bounds = Rect(task.configuration.windowConfiguration.bounds),
+                boundsBeforeSnapOrMaximize =
+                    repository.getBoundsBeforeSnapOrMaximize(task.taskId)?.let { Rect(it) },
+            )
+        val minimized =
+            repository.getMinimizedTaskIdsInDesk(deskId).mapNotNull {
+                shellTaskOrganizer.getRunningTaskInfo(it)
+            }
+        tabletUiParkedDesks[displayId] =
+            TabletUiParkedDesk(
+                deskId = deskId,
+                userId = userId,
+                expanded = expanded.map { park(it) },
+                minimized = minimized.map { park(it) },
+            )
+    }
+
+    /** PC (#486): the ids of the tasks the tablet UI of [displayId] took out of its desk. */
+    fun getTabletUiParkedTaskIds(displayId: Int): Set<Int> =
+        tabletUiParkedDesks[displayId]?.let { parked ->
+            (parked.expanded + parked.minimized).map { it.taskId }.toSet()
+        } ?: emptySet()
+
+    /**
+     * PC (#486): adds to [wct] the way back from the tablet UI of [displayId]: the desk it took the
+     * tasks out of is active again and they go back into it as freeform tasks, in their order and
+     * with their bounds, and the ones that were minimized are in the minimization root, minimized,
+     * as before. The returned runnable must be invoked with the transition that applies [wct].
+     */
+    fun addRestoreTabletUiDeskTasksChanges(
+        wct: WindowContainerTransaction,
+        displayId: Int,
+        userId: Int = shellController.currentUserId,
+    ): RunOnTransitStart? {
+        val parked = tabletUiParkedDesks.remove(displayId) ?: return null
+        if (parked.userId != userId) return null
+        val repository = userRepositories.getProfile(userId)
+        val deskId =
+            parked.deskId.takeIf { it in repository.getDeskIds(displayId) }
+                ?: repository.getDefaultDeskId(displayId)
+                ?: return null
+        logV("addRestoreTabletUiDeskTasksChanges deskId=%d displayId=%d", deskId, displayId)
+        // The desk is activated before its tasks come back so the activation does not try to
+        // reorder tasks that are not in the desk yet.
+        val activation =
+            addDeskActivationChanges(
+                deskId = deskId,
+                wct = wct,
+                userId = userId,
+                displayId = displayId,
+                enterReason = EnterReason.UNKNOWN_ENTER,
+            )
+        parked.minimized.forEach { restoreMinimizedParkedTask(wct, repository, it, deskId, displayId) }
+        // Back to front: each task added goes on top of the ones before it.
+        parked.expanded.asReversed().forEach {
+            restoreExpandedParkedTask(wct, repository, it, deskId, displayId)
+        }
+        return activation
+    }
+
+    private fun restoreExpandedParkedTask(
+        wct: WindowContainerTransaction,
+        repository: DesktopRepository,
+        parkedTask: TabletUiParkedTask,
+        deskId: Int,
+        displayId: Int,
+    ) {
+        val task = shellTaskOrganizer.getRunningTaskInfo(parkedTask.taskId) ?: return
+        wct.setBounds(task.token, parkedTask.bounds)
+        desksOrganizer.moveTaskToDesk(wct = wct, deskId = deskId, task = task)
+        if (desktopConfig.useDesktopOverrideDensity) {
+            wct.setDensityDpi(task.token, desktopConfig.desktopDensityOverride)
+        }
+        repository.addTaskToDesk(
+            displayId = displayId,
+            deskId = deskId,
+            taskId = task.taskId,
+            isVisible = false,
+            taskBounds = parkedTask.bounds,
+        )
+        parkedTask.boundsBeforeSnapOrMaximize?.let {
+            repository.saveBoundsBeforeSnapOrMaximize(task.taskId, it)
+        }
+    }
+
+    // Also puts a task the round trip pulled out of the minimization root back in it, and the
+    // repository back to minimized.
+    private fun restoreMinimizedParkedTask(
+        wct: WindowContainerTransaction,
+        repository: DesktopRepository,
+        parkedTask: TabletUiParkedTask,
+        deskId: Int,
+        displayId: Int,
+    ) {
+        val task = shellTaskOrganizer.getRunningTaskInfo(parkedTask.taskId) ?: return
+        wct.setBounds(task.token, parkedTask.bounds)
+        desksOrganizer.moveTaskToDesk(wct, deskId, task, minimized = true)
+        repository.addTaskToDesk(
+            displayId = displayId,
+            deskId = deskId,
+            taskId = task.taskId,
+            isVisible = false,
+            taskBounds = parkedTask.bounds,
+        )
+        repository.minimizeTaskInDesk(displayId = displayId, deskId = deskId, taskId = task.taskId)
     }
 
     /** Enter fullscreen by moving the focused freeform task in given `displayId` to fullscreen. */
@@ -2597,6 +2743,12 @@ class DesktopTasksController(
         if (deskId == null) {
             // Not a desktop task, just move to the front.
             wct.reorder(taskInfo.token, /* onTop= */ true, /* includingParents= */ true)
+        } else if (taskInfo.parentTaskId == INVALID_TASK_ID) {
+            // PC (#486): the repository has the task in the desk but it is a root task of the
+            // display (a round trip through the tablet UI left it there). Put it back in the desk
+            // instead of reordering a task that is not a child.
+            logW("addMoveTaskToFrontChanges taskId=%d is not in deskId=%d", taskInfo.taskId, deskId)
+            addMoveToDeskTaskChanges(wct = wct, task = taskInfo, deskId = deskId)
         } else {
             // A desktop task with multiple desks enabled, reorder it within its desk.
             desksOrganizer.reorderTaskToFront(wct, deskId, taskInfo)
