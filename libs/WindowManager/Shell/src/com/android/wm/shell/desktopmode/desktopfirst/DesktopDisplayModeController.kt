@@ -257,9 +257,13 @@ class DesktopDisplayModeController(
         val wct = WindowContainerTransaction()
         wct.setWindowingMode(tdaInfo.token, targetDisplayWindowingMode)
         wct.setIsTaskMoveAllowed(tdaInfo.token, taskMoveAllowed)
+        // PC (#486): the tasks the tablet UI took out of a desk go back into it below, as freeform
+        // tasks of the desk, so they must not get the fullscreen override of a display-level task.
+        val parkedTaskIds = desktopTasksController.get().getTabletUiParkedTaskIds(displayId)
         shellTaskOrganizer
             .getRunningTasks(displayId)
             .filter { it.activityType == ACTIVITY_TYPE_STANDARD }
+            .filter { it.taskId !in parkedTaskIds }
             .forEach {
                 // With multi-desks, display windowing mode doesn't affect the windowing
                 // mode of freeform tasks but fullscreen tasks which are the direct children
@@ -280,9 +284,12 @@ class DesktopDisplayModeController(
         }
         // PC (#486): the tablet UI shows no windows, so the active desk's freeform tasks go
         // fullscreen together with the display.
+        // PC (#486): and leaving the tablet UI puts those tasks back, minimized ones included.
         val deskExit =
             if (isPcTabletUiTarget(targetDisplayWindowingMode)) {
                 desktopTasksController.get().addMoveActiveDeskTasksToFullscreenChanges(wct, displayId)
+            } else if (taskMoveAllowed && desktopState.isPcDevice) {
+                desktopTasksController.get().addRestoreTabletUiDeskTasksChanges(wct, displayId)
             } else {
                 null
             }

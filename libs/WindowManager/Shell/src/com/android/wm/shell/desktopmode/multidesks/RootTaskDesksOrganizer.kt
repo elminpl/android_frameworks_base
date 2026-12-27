@@ -369,7 +369,9 @@ class RootTaskDesksOrganizer(
     ) {
         logV("reorderTaskToFront task=%d desk=%d", task.taskId, deskId)
         val root = deskRootsByDeskId[deskId] ?: error("Root not found for desk: $deskId")
-        if (task.taskId in root.children) {
+        // PC (#486): the parent in the task info is the truth: the tracked children can lag behind
+        // after a round trip through the tablet UI.
+        if (task.taskId in root.children || task.parentTaskId == deskId) {
             wct.reorder(task.token, /* onTop= */ true, /* includingParents= */ true)
             return
         }
@@ -377,7 +379,9 @@ class RootTaskDesksOrganizer(
             checkNotNull(deskMinimizationRootsByDeskId[deskId]) {
                 "Minimization root not found for desk: $deskId"
             }
-        if (task.taskId in minimizationRoot.children) {
+        if (
+            task.taskId in minimizationRoot.children || task.parentTaskId == minimizationRoot.rootId
+        ) {
             unminimizeTask(wct, deskId, task)
             wct.reorder(task.token, /* onTop= */ true, /* includingParents= */ true)
             return
@@ -441,7 +445,7 @@ class RootTaskDesksOrganizer(
             logV("Task #%d is already unminimized in desk=%d", taskId, deskId)
             return
         }
-        if (taskId !in minimizationRoot.children) {
+        if (taskId !in minimizationRoot.children && task.parentTaskId != minimizationRoot.rootId) {
             logE(
                 "Attempted to unminimize task=%d in desk=%d but it was not a child",
                 taskId,
