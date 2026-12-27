@@ -24,6 +24,7 @@ import static android.view.WindowManager.LayoutParams.PRIVATE_FLAG_EXCLUDE_FROM_
 
 import static com.android.systemui.Flags.edgebackGestureHandlerGetRunningTasksBackground;
 import static com.android.systemui.classifier.Classifier.BACK_GESTURE;
+import static com.android.systemui.navigationbar.gestural.Utilities.isTrackpadFourFingerSwipe;
 import static com.android.systemui.navigationbar.gestural.Utilities.isTrackpadThreeFingerSwipe;
 import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_TOUCHPAD_GESTURES_DISABLED;
 import static com.android.wm.shell.windowdecor.DragResizeWindowGeometry.isEdgeResizePermitted;
@@ -158,6 +159,12 @@ public class EdgeBackGestureHandler {
      */
     public static final String PC_TOUCHPAD_THREE_FINGER_HORIZONTAL =
             "pc_touchpad_three_finger_horizontal";
+    /**
+     * PC (#486): Settings.Secure int of the current user. 1 makes a four finger sideways swipe
+     * switch to the adjacent desk while a desk is active, instead of the launcher's Quick Switch.
+     * 0 (default) leaves the four finger swipe to the launcher.
+     */
+    public static final String PC_TOUCHPAD_FOUR_FINGER_DESKS = "pc_touchpad_four_finger_desks";
     public static final String THREE_FINGER_HORIZONTAL_DESKS = "desks";
     public static final String THREE_FINGER_HORIZONTAL_BACK = "back";
     /**
@@ -318,6 +325,10 @@ public class EdgeBackGestureHandler {
     // PC (#502): a three finger swipe that started on the empty desk: Back goes on as usual and
     // the swipe becomes a desk swipe only if, once it moves sideways, a desk waits that way.
     private boolean mDeskSwipeCandidate;
+    // PC (#486): four finger desk swipe, kept apart from the three finger one.
+    private boolean mFourFingerCandidate;
+    private boolean mFourFingerTaken;
+    private final PointF mFourFingerDown = new PointF();
     // The three fake fingers of a touchpad swipe stand 100 px apart around the cursor
     // (inputflinger's UncapturedGestureConverter), and the swipe starts with the leftmost one: the
     // cursor is 100 px to the right of the first finger.
@@ -1191,6 +1202,9 @@ public class EdgeBackGestureHandler {
             Log.e(TAG, "Received MotionEvent on unknown display");
             return;
         }
+        if (onTrackpadFourFingerDeskSwipe(ev, displayBackGestureHandler)) {
+            return;
+        }
 
 
         if (action == MotionEvent.ACTION_DOWN) {
@@ -1357,6 +1371,69 @@ public class EdgeBackGestureHandler {
                 .map(dm -> dm.isDeskSwipeAllowed(displayId)
                         && (isDeskSwitchOnly() || dm.isOnEmptyDesk(displayId, x, y)))
                 .orElse(false);
+    }
+
+    private boolean isFourFingerDesksChosen() {
+        return Settings.Secure.getIntForUser(mContext.getContentResolver(),
+                PC_TOUCHPAD_FOUR_FINGER_DESKS, 0, mUserTracker.getUserId()) == 1;
+    }
+
+    /**
+     * PC (#486): with the option on and a desk active, a four finger sideways swipe goes to the
+     * adjacent desk and the launcher's Quick Switch does not start: the swipe is taken from the
+     * launcher as soon as it moves sideways (also at the last desk, where nothing happens). Up or
+     * down it stays with the launcher. Fullscreen apps and the option off keep Quick Switch.
+     *
+     * @return whether the event was consumed here
+     */
+    private boolean onTrackpadFourFingerDeskSwipe(MotionEvent ev,
+            DisplayBackGestureHandler displayBackGestureHandler) {
+        int action = ev.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            mFourFingerTaken = false;
+            mFourFingerCandidate = isTrackpadFourFingerSwipe(ev)
+                    && (mSysUiFlags & DESK_SWIPE_BLOCKING_FLAGS) == 0
+                    && isFourFingerDesksChosen()
+                    && mDesktopModeOptional.map(dm -> dm.isDeskSwipeAllowed(ev.getDisplayId()))
+                            .orElse(false);
+            mFourFingerDown.set(ev.getX(), ev.getY());
+            return false;
+        }
+        if (!mFourFingerCandidate) {
+            return false;
+        }
+        float dx = ev.getX() - mFourFingerDown.x;
+        float absDx = Math.abs(dx);
+        float absDy = Math.abs(ev.getY() - mFourFingerDown.y);
+        if (action == MotionEvent.ACTION_CANCEL) {
+            mFourFingerCandidate = false;
+            return mFourFingerTaken;
+        }
+        if (action == MotionEvent.ACTION_MOVE && !mFourFingerTaken) {
+            if (absDy > absDx && absDy > mTouchSlop) {
+                mFourFingerCandidate = false;
+                return false;
+            }
+            if (absDx <= absDy || absDx <= mTouchSlop) {
+                return false;
+            }
+            mFourFingerTaken = true;
+            displayBackGestureHandler.pilferPointers();
+            return true;
+        }
+        if (!mFourFingerTaken) {
+            return false;
+        }
+        if (action == MotionEvent.ACTION_UP) {
+            mFourFingerCandidate = false;
+            // Fingers moving left show the desk on the right, as with three fingers.
+            boolean next = dx < 0;
+            int displayId = ev.getDisplayId();
+            if (absDx >= mDeskSwipeThreshold) {
+                mDesktopModeOptional.ifPresent(dm -> dm.activateAdjacentDesk(displayId, next));
+            }
+        }
+        return true;
     }
 
     private String readThreeFingerHorizontalChoice() {
