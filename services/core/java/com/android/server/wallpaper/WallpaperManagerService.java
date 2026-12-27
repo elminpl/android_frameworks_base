@@ -2338,6 +2338,7 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
         }
 
         synchronized (mLock) {
+            loadUserWallpapersIfNeededLocked(wallpaperUserId);
             final SparseArray<WallpaperData> whichSet =
                     (which == FLAG_LOCK) ? mLockWallpaperMap : mWallpaperMap;
             WallpaperData wallpaper = whichSet.get(wallpaperUserId);
@@ -2599,6 +2600,7 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
         final SparseArray<WallpaperData> map =
                 (which == FLAG_LOCK) ? mLockWallpaperMap : mWallpaperMap;
         synchronized (mLock) {
+            loadUserWallpapersIfNeededLocked(userId);
             WallpaperData wallpaper = map.get(userId);
             if (wallpaper != null) {
                 return wallpaper.wallpaperId;
@@ -4174,6 +4176,24 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
         mWallpaperDataParser.saveSettingsLocked(
                 userId, mWallpaperMap.get(userId), mLockWallpaperMap.get(userId));
         t.traceEnd();
+    }
+
+    /**
+     * PC: the wallpapers of a user who has not been switched to since boot are not in memory, so
+     * reading them returned nothing and the login screen (user 0) showed the default wallpaper
+     * when a person was picked instead of their lock screen wallpaper. Their saved state is loaded
+     * from disk the first time it is read, as a switch to that user would do. The wallpaper files
+     * are in device encrypted storage, so this works before the user is unlocked.
+     */
+    private void loadUserWallpapersIfNeededLocked(int userId) {
+        if (mWallpaperMap.contains(userId)) {
+            return;
+        }
+        final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
+        if (umi == null || !umi.exists(userId)) {
+            return;
+        }
+        loadSettingsLocked(userId, FLAG_SYSTEM | FLAG_LOCK);
     }
 
     /**
