@@ -160,6 +160,11 @@ public class EdgeBackGestureHandler {
             "pc_touchpad_three_finger_horizontal";
     public static final String THREE_FINGER_HORIZONTAL_DESKS = "desks";
     public static final String THREE_FINGER_HORIZONTAL_BACK = "back";
+    /**
+     * Opt-in: a sideways three finger swipe always switches desks, also over a window; with no
+     * desk in that direction nothing happens (no Back).
+     */
+    public static final String THREE_FINGER_HORIZONTAL_SWITCH = "switch";
 
     // PC: the desk switch waits while the lock screen, the shade or a system dialog is up, so the
     // swipe keeps closing them as Back.
@@ -1349,14 +1354,22 @@ public class EdgeBackGestureHandler {
             return false;
         }
         return mDesktopModeOptional
-                .map(dm -> dm.isDeskSwipeAllowed(displayId) && dm.isOnEmptyDesk(displayId, x, y))
+                .map(dm -> dm.isDeskSwipeAllowed(displayId)
+                        && (isDeskSwitchOnly() || dm.isOnEmptyDesk(displayId, x, y)))
                 .orElse(false);
     }
 
-    private boolean isDeskSwipeChosen() {
-        String choice = Settings.Secure.getStringForUser(mContext.getContentResolver(),
+    private String readThreeFingerHorizontalChoice() {
+        return Settings.Secure.getStringForUser(mContext.getContentResolver(),
                 PC_TOUCHPAD_THREE_FINGER_HORIZONTAL, mUserTracker.getUserId());
-        return !THREE_FINGER_HORIZONTAL_BACK.equals(choice);
+    }
+
+    private boolean isDeskSwipeChosen() {
+        return !THREE_FINGER_HORIZONTAL_BACK.equals(readThreeFingerHorizontalChoice());
+    }
+
+    private boolean isDeskSwitchOnly() {
+        return THREE_FINGER_HORIZONTAL_SWITCH.equals(readThreeFingerHorizontalChoice());
     }
 
     /**
@@ -1411,15 +1424,17 @@ public class EdgeBackGestureHandler {
         boolean next = ev.getX() < mDownPoint.x;
         boolean hasDesk = mDesktopModeOptional
                 .map(dm -> dm.hasAdjacentDesk(ev.getDisplayId(), next)).orElse(false);
-        if (!hasDesk) {
+        boolean switchOnly = isDeskSwitchOnly();
+        if (!hasDesk && !switchOnly) {
             return false;
         }
         if (mAllowGesture) {
             cancelGesture(ev);
         }
         mLogGesture = false;
-        mIsTrackpadDeskSwipe = true;
-        mTrackpadDeskSwipeTaken = true;
+        // Switch only: with no desk that way the swipe is consumed, no Back and nothing else.
+        mIsTrackpadDeskSwipe = hasDesk;
+        mTrackpadDeskSwipeTaken = hasDesk;
         DisplayBackGestureHandler displayBackGestureHandler = mDisplayBackGestureHandlers.get(
                 ev.getDisplayId());
         if (displayBackGestureHandler != null) {
