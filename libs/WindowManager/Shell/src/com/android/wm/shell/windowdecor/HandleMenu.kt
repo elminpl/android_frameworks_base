@@ -128,6 +128,9 @@ private constructor(
     private val shouldShowNewDeskButton: Boolean =
         windowDecorationActions.canMoveToNewDesk(taskInfo)
 
+    // PC: "Move to Desktop N" for each other desk of the display. Read once, like the button above.
+    private val otherDesks: List<Pair<Int, Int>> = windowDecorationActions.getOtherDesks(taskInfo)
+
     private val pillTopMargin: Int =
         loadDimensionPixelSize(R.dimen.desktop_mode_handle_menu_pill_spacing_margin)
     private val menuWidth = loadDimensionPixelSize(R.dimen.desktop_mode_handle_menu_width)
@@ -165,6 +168,7 @@ private constructor(
                 shouldShowGameControlsButton ||
                 shouldShowAlwaysOnTopButton ||
                 shouldShowNewDeskButton ||
+                otherDesks.isNotEmpty() ||
                 shouldShowRestartButton
 
     private var loadAppInfoJob: Job? = null
@@ -234,6 +238,7 @@ private constructor(
                     decorThemeUtilFactory = decorThemeUtilFactory,
                     shouldShowAlwaysOnTopButton = shouldShowAlwaysOnTopButton,
                     shouldShowNewDeskButton = shouldShowNewDeskButton,
+                    otherDesks = otherDesks,
                 )
                 .apply {
                     bind(taskInfo, shouldShowMoreActionsPill)
@@ -522,6 +527,8 @@ private constructor(
         if (!shouldShowNewDeskButton) {
             menuHeight -= loadDimensionPixelSize(R.dimen.desktop_mode_handle_menu_new_desk_height)
         }
+        menuHeight +=
+            otherDesks.size * loadDimensionPixelSize(R.dimen.desktop_mode_handle_menu_new_desk_height)
         if (!shouldShowRestartButton) {
             menuHeight -=
                 loadDimensionPixelSize(R.dimen.desktop_mode_handle_menu_restart_button_height)
@@ -578,6 +585,7 @@ private constructor(
         private val decorThemeUtilFactory: DecorThemeUtil.Factory,
         private val shouldShowAlwaysOnTopButton: Boolean = false,
         private val shouldShowNewDeskButton: Boolean = false,
+        private val otherDesks: List<Pair<Int, Int>> = emptyList(),
     ) : OnClickListener {
         val rootView =
             LayoutInflater.from(context)
@@ -659,6 +667,27 @@ private constructor(
             moreActionsPill.requireViewById<HandleMenuActionButton>(R.id.always_on_top_button)
         private val newDeskBtn =
             moreActionsPill.requireViewById<HandleMenuActionButton>(R.id.new_desk_button)
+
+        // PC: one "Move to Desktop N" button for each other desk, right after "Move to new desk".
+        private val moveToDeskButtons: List<HandleMenuActionButton> =
+            otherDesks.mapIndexed { index, (deskId, number) ->
+                val button =
+                    LayoutInflater.from(context)
+                        .inflate(
+                            R.layout.desktop_mode_window_decor_handle_menu_desk_button,
+                            moreActionsPill,
+                            false,
+                        ) as HandleMenuActionButton
+                val label = context.getString(R.string.handle_menu_move_to_desk_text, number)
+                button.setText(label)
+                button.contentDescription = label
+                button.setOnClickListener {
+                    windowDecorationActions.onMoveToDesk(taskInfo, deskId)
+                    onHandleMenuClicked?.invoke()
+                }
+                moreActionsPill.addView(button, moreActionsPill.indexOfChild(newDeskBtn) + 1 + index)
+                button
+            }
 
         // Restart Pill.
         private val restartPill = rootView.requireViewById<View>(R.id.handle_menu_restart_pill)
@@ -858,7 +887,7 @@ private constructor(
         private fun bindMoreActionsPill(style: MenuStyle) {
             moreActionsPill.background.setTint(style.backgroundColor)
             val buttons =
-                arrayOf(
+                listOf(
                     screenshotBtn to SHOULD_SHOW_SCREENSHOT_BUTTON,
                     newWindowBtn to shouldShowNewWindowButton,
                     manageWindowBtn to shouldShowManageWindowsButton,
@@ -866,8 +895,9 @@ private constructor(
                     gameControlsBtn to shouldShowGameControlsButton,
                     alwaysOnTopBtn to shouldShowAlwaysOnTopButton,
                     newDeskBtn to shouldShowNewDeskButton,
-                    restartBtn to shouldShowRestartButton,
-                )
+                ) +
+                    moveToDeskButtons.map { it to true } +
+                    (restartBtn to shouldShowRestartButton)
             val firstVisible = buttons.find { it.second }?.first
             val lastVisible = buttons.findLast { it.second }?.first
 

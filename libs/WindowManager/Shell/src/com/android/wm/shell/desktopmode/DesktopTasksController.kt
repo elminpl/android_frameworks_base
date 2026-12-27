@@ -5895,6 +5895,23 @@ class DesktopTasksController(
             desksController.canCreateDeskInDisplay(taskInfo.displayId, taskInfo.userId)
 
     /**
+     * PC: the desks of the display of [taskInfo] other than the one it is on, for "Move to" in the
+     * window menu. Each is a pair of the desk id and its number among the desks of the display
+     * (the number the Overview shows). Empty when multiple desks are off or the display has just
+     * one desk.
+     */
+    fun getOtherDesksForTask(taskInfo: RunningTaskInfo): List<Pair<Int, Int>> {
+        if (!desktopState.enableMultipleDesktops || !taskInfo.isFreeform) return emptyList()
+        val repository = userRepositories.getProfile(taskInfo.userId)
+        val currentDeskId = repository.getDeskIdForTask(taskInfo.taskId)
+        return repository
+            .getDeskIds(taskInfo.displayId)
+            .sorted()
+            .mapIndexed { index, deskId -> deskId to index + 1 }
+            .filter { (deskId, _) -> deskId != currentDeskId }
+    }
+
+    /**
      * PC: creates a desk on the display of [taskId] and moves the task there, which activates the
      * new desk (the window menu and the taskbar's menu). Nothing happens when the desk limit is
      * reached.
