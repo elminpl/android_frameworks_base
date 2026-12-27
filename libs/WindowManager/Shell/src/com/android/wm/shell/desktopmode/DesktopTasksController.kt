@@ -2301,6 +2301,48 @@ class DesktopTasksController(
         }
     }
 
+    /**
+     * PC (#486): adds to [wct] the move to fullscreen of every expanded freeform task of the active
+     * desk on [displayId], for a display that is turning touch-first (tablet UI), and deactivates
+     * the desk. All tasks go in the caller's transaction so no per-task transitions race. The
+     * returned runnable must be invoked with the transition that applies [wct].
+     */
+    fun addMoveActiveDeskTasksToFullscreenChanges(
+        wct: WindowContainerTransaction,
+        displayId: Int,
+        userId: Int = shellController.currentUserId,
+    ): RunOnTransitStart? {
+        val repository = userRepositories.getProfile(userId)
+        val deskId = repository.getActiveDeskId(displayId) ?: return null
+        val tasks =
+            repository.getExpandedTasksIdsInDeskOrdered(deskId).mapNotNull {
+                shellTaskOrganizer.getRunningTaskInfo(it)
+            }
+        if (tasks.isEmpty()) return null
+        tasks.forEach { task ->
+            snapController.removeTaskIfTiled(displayId, task.taskId)
+            addMoveToFullscreenChanges(
+                wct,
+                task,
+                willExitDesktop = false,
+                destinationDisplayId = displayId,
+                skipSetWindowingMode = true,
+            )
+            // The display is becoming fullscreen: the task inherits it.
+            wct.setWindowingMode(task.token, WINDOWING_MODE_UNDEFINED)
+        }
+        return performDesktopExitCleanUp(
+            wct = wct,
+            deskId = deskId,
+            displayId = displayId,
+            userId = userId,
+            willExitDesktop = true,
+            removingLastTaskId = null,
+            shouldEndUpAtHome = false,
+            exitReason = ExitReason.UNKNOWN_EXIT,
+        )
+    }
+
     /** Enter fullscreen by moving the focused freeform task in given `displayId` to fullscreen. */
     fun enterFullscreen(
         displayId: Int,
