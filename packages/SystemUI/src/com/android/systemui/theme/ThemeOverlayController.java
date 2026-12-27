@@ -262,14 +262,17 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
                 return;
             }
 
-            // The sign-in screen is user 0, so start() never loaded the colors of who signs in and
-            // their wallpaper palette came out of no color at all. Only when the wallpaper has none
-            // yet is its next event let through: one accepted needlessly could rewrite the choice.
-            if (mCurrentColors.get(newUser) == null) {
-                mCurrentColors.put(newUser,
-                        mWallpaperManager.getWallpaperColors(WALLPAPER_COLORS_SOURCE, newUser));
-                mAcceptColorEvents |= mCurrentColors.get(newUser) == null;
+            // The sign-in screen is user 0 and SystemUI restarts in the middle of the switch, so
+            // whatever start() or an early event left for this user may be another user's colors
+            // or none (#554). The wallpaper service has switched to this user by now: its saved
+            // colors are the ones to use. Only when the wallpaper has none yet is its next event
+            // let through: one accepted needlessly could rewrite the choice.
+            final WallpaperColors savedColors =
+                    mWallpaperManager.getWallpaperColors(WALLPAPER_COLORS_SOURCE, newUser);
+            if (savedColors != null) {
+                mCurrentColors.put(newUser, savedColors);
             }
+            mAcceptColorEvents |= mCurrentColors.get(newUser) == null;
 
             Log.i(TAG, "User changed to " + newUser + ", applying its theme setting: "
                     + mSecureSettings.getStringForUser(
@@ -617,13 +620,18 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
             // now we have to update
 
         } else {
-            systemColor = getWallpaperColors();
+            // SystemUI always runs as user 0, so the one-argument getWallpaperColors() returns the
+            // sign-in screen's wallpaper. After a restart while the person is signed in (user 10
+            // under HSUM) those colors were stored as theirs and the palette of their wallpaper
+            // was lost on every boot (#554). Ask for the colors of the user being tracked.
+            systemColor = mWallpaperManager.getWallpaperColors(WALLPAPER_COLORS_SOURCE, userId);
         }
 
         // Upon boot, make sure we have the most up to date colors
         Runnable updateColors = () -> {
-            if (DEBUG) Log.d(TAG, "Boot colors: " + systemColor);
-            mCurrentColors.put(mUserTracker.getUserId(), systemColor);
+            if (DEBUG) Log.d(TAG, "Boot colors: " + systemColor + " for user " + userId);
+            // The colors belong to the user they were read for, even if a switch already started.
+            mCurrentColors.put(userId, systemColor);
             reevaluateSystemTheme(shouldForceReloadForVersion());
         };
 
