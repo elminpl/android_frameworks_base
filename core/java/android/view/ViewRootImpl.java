@@ -8456,12 +8456,25 @@ public final class ViewRootImpl implements ViewParent,
             return FORWARD;
         }
 
+        private boolean isDeskScroll(MotionEvent event) {
+            return event.getActionMasked() == MotionEvent.ACTION_SCROLL
+                    && KeyEvent.metaStateHasModifiers(event.getMetaState(),
+                            KeyEvent.META_CTRL_ON | KeyEvent.META_META_ON);
+        }
+
         private int processPointerEvent(QueuedInputEvent q) {
             final MotionEvent event = (MotionEvent)q.mEvent;
 
             // Translate the pointer event for compatibility, if needed.
             if (mTranslator != null) {
                 mTranslator.translateEventInScreenToAppWindow(event);
+            }
+
+            // PC (#486): Ctrl+Meta+wheel switches desks and the window does not scroll.
+            if (isDeskScroll(event) && mContext.getSystemService(InputManager.class)
+                    .handleDeskScroll(event.getAxisValue(MotionEvent.AXIS_VSCROLL),
+                            event.getDisplayId())) {
+                return FINISH_HANDLED;
             }
 
             // Enter touch mode on down or scroll from any type of a device.

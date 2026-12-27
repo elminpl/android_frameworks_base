@@ -393,6 +393,10 @@ interface IInputManager {
 
     void setMouseScalingEnabled(boolean enabled, int displayId);
 
+    // PC (#486): a Ctrl+Meta+wheel scroll of a window. True when it switched desks or belongs to
+    // them, so the window must not scroll.
+    boolean handleDeskScroll(float vscroll, int displayId);
+
     void setMousePointerVisible(boolean visible, int displayId);
 
     PointF getCursorPositionInPhysicalDisplay(int displayId);

@@ -271,6 +271,9 @@ final class KeyGestureController {
     @GuardedBy("mKeyGestureHandlerRecords")
     private final SparseIntArray mSupportedKeyGestureToPidMap = new SparseIntArray();
 
+    // PC (#486): counts the Ctrl+Meta+wheel scroll into desk steps.
+    private final PcDeskWheelStepper mDeskWheelStepper = new PcDeskWheelStepper();
+
     private final ArrayDeque<KeyGestureEvent> mLastHandledEvents = new ArrayDeque<>();
 
     // PC (#480): the key of the Linux app shortcut held now (KEYCODE_UNKNOWN when none), and the
@@ -1433,6 +1436,29 @@ final class KeyGestureController {
                     KeyGestureEvent.ACTION_GESTURE_COMPLETE, displayId,
                     focusedToken, /* flags = */0, /* appLaunchData = */null);
         }
+    }
+
+    /**
+     * PC (#486): Ctrl+Meta+wheel switches desks like the shortcuts for the previous and next desk,
+     * through the same handler. Returns true when the scroll belongs to the desks and the window
+     * must not get it, which is whenever something handles desk switching.
+     */
+    boolean handleDeskScroll(float vscroll, int displayId) {
+        if (!hasKeyGestureHandlerRegistered(KeyGestureEvent.KEY_GESTURE_TYPE_SWITCH_TO_NEXT_DESK)) {
+            return false;
+        }
+        final int step = mDeskWheelStepper.addScroll(vscroll, SystemClock.uptimeMillis());
+        if (step == PcDeskWheelStepper.STEP_NONE) {
+            return true;
+        }
+        final int gestureType = step == PcDeskWheelStepper.STEP_PREVIOUS
+                ? KeyGestureEvent.KEY_GESTURE_TYPE_SWITCH_TO_PREVIOUS_DESK
+                : KeyGestureEvent.KEY_GESTURE_TYPE_SWITCH_TO_NEXT_DESK;
+        handleKeyGesture(KeyCharacterMap.VIRTUAL_KEYBOARD, new int[0],
+                KeyEvent.META_META_ON | KeyEvent.META_CTRL_ON, gestureType,
+                KeyGestureEvent.ACTION_GESTURE_COMPLETE, displayId, /* focusedToken = */null,
+                /* flags = */0, /* appLaunchData = */null);
+        return true;
     }
 
     private boolean hasKeyGestureHandlerRegistered(

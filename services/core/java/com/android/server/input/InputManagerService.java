@@ -3649,6 +3649,11 @@ public class InputManagerService extends IInputManager.Stub
     }
 
     @Override // Binder call
+    public boolean handleDeskScroll(float vscroll, int displayId) {
+        return mKeyGestureController.handleDeskScroll(vscroll, displayId);
+    }
+
+    @Override // Binder call
     public void setMousePointerVisible(boolean visible, int displayId) {
         if (!checkCallingPermission(
                 Manifest.permission.SET_POINTER_SPEED,
