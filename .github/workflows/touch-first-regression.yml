@@ -1,0 +1,38 @@
+name: Touch-first host regression
+
+on:
+  push:
+    branches:
+      - 'test/touch-first-regression-646-648-651'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host-regression:
+    name: Host Java syntax and policy regression (not Android build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      UPSTREAM_BASE_SHA: 'acebb7e6dae2243a6aa4ea0fb5415f5a4b9e7fcc'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            packages/SystemUI/multivalentTests/src/com/android/systemui/statusbar/phone/ShadeTouchableRegionManagerTest.kt
+            packages/SystemUI/src/com/android/systemui/statusbar/phone/ShadeTouchableRegionManager.java
+            .github/ci/touch_first_regression.py
+            .github/ci/TOUCH_FIRST_TEST.md
+            .github/workflows/touch-first-regression.yml
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Check integrated diff whitespace
+        run: git diff --check "$UPSTREAM_BASE_SHA" HEAD
+      - name: Parse changed Java and run production policy cases
+        run: python3 .github/ci/touch_first_regression.py .
