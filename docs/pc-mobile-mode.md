@@ -264,7 +264,9 @@ execução), contra a regra "só os apps marcados".
 Como funciona:
 1. `ProcessList` (system_server), ao iniciar um app marcado, chama `MobileModeProps.ensureWritten`, que grava
    `/data/system/pc-mobile-mode/<usuário>.props` (`nome=valor` por linha) com o resultado de
-   `MobileModePlan` para o perfil escolhido (só reescreve se o perfil mudou). Mesma fonte do Java.
+   `MobileModePlan` para o perfil escolhido (só reescreve se o perfil mudou). Mesma fonte do Java. Desde o #653
+   grava também `<usuário>.arm.props`, o plano com o processador ARM, que o zygote usa para os processos com
+   `MOBILE_MODE_ARM_CPU`; `nome=` (valor vazio) remove a propriedade da cópia.
 2. No filho do zygote (`SpecializeCommon`, ainda root, já no namespace do app, junto do mascaramento do
    `enforce`), `ApplyPcPropOverlay` (`com_android_internal_os_PcPropOverlay.cpp`) lê esse arquivo, descobre com
    o `property_info` em qual arquivo de área cada propriedade mora (`libpropertyinfoparser`) e monta um tmpfs
@@ -331,8 +333,11 @@ Por que não quebra o carregamento de bibliotecas nativas:
   (`NeedsNativeBridge`, `com_android_internal_os_Zygote.cpp`) no fork, antes do `bindApplication`;
 - o `LoadedApk` monta o caminho das bibliotecas pelo `ApplicationInfo` e pelo ISA da VM, e o código Java do app que
   lê `ro.dalvik.vm.isa.*` continua vendo o valor real (o plano não mexe nessas chaves);
-- o arquivo de propriedades do usuário (`MobileModeProps`, lado nativo, um só para todos os apps marcados) é montado
-  com `create(perfil)`, sem as listas ARM: o linker, o libnativebridge e o ndk_translation/houdini do app leem o real.
+- o lado nativo recebe as mesmas listas (#653) por um segundo arquivo do usuário, `<usuário>.arm.props`, que o zygote
+  lê no lugar de `<usuário>.props` quando o processo tem `MOBILE_MODE_ARM_CPU`. Nada que carrega código nativo no
+  processo do app lê essas propriedades depois do fork: o linker não lê nenhuma, o `libnativebridge` não lê
+  propriedade (a native bridge foi carregada pelo zygote no boot, pelo `-XX:NativeBridge` do `AndroidRuntime`), e o
+  `ro.dalvik.vm.isa.*` continua o real. Antes do #653 o arquivo nativo era montado sem as listas ARM, por cautela.
 
 Quem recebe (#636): os pacotes da lista e, no "Todos os apps" com `pc_device_profile_arm_abi_all`=1, todo app
 marcado (`MobileMode.isArmAbiTarget`). Antes do #636 o "Todos os apps" dava o aparelho a todo app, mas o processador
@@ -352,8 +357,39 @@ namespace do app: `/system/etc/berberis/cpuinfo.arm64.txt` no zygote64 e `/syste
 sysfs. Sem tradutor na imagem o arquivo não existe e o zygote só registra um aviso. O flag é consumido ali e não chega
 ao ART.
 
-Limites: código nativo que usa `__system_property_get`, `getauxval` ou `uname` continua vendo x86 (o
-`/proc/cpuinfo` já é o ARM, ver acima); as frequências em `/sys/devices/system/cpu` são as reais;
+**Telefone ARM sem rastros de emulador** (#653, mesma lista e mesmo interruptor do processador ARM, sem tela nova).
+O plano ARM (`PhoneHardware.putPhoneTraits`), nos dois lados (Java e nativo):
+
+| Propriedade | No PC | O app vê |
+|---|---|---|
+| `ro.dalvik.vm.native.bridge` | `libndk_translation.so` | `0`, como um celular |
+| `ro.enable.native.bridge.exec`, `ro.berberis.version` | `1`, `16.0.0` | ausentes |
+| `ro.kernel.qemu`, `ro.boot.qemu` | (ausentes no PC) | ausentes, mesmo numa VM |
+| `ro.boot.hardware` | `pc` | o `Build.HARDWARE` do perfil |
+| `ro.build.characteristics` | `desktop` | `default`, ou a chave `Build.CHARACTERISTICS` do perfil (perfil `Desktop=true` mantém) |
+| `ro.board.platform` (SoC) | `pc` | o do perfil; o real passa para `ro.hardware.vulkan` (ver abaixo) |
+
+Valor vazio no plano = propriedade ausente: no Java `SystemProperties.get` devolve `""` como para uma inexistente, e no
+arquivo nativo `nome=` faz o `PcPropOverlay` tirar o nó do trie da cópia da área (`prop` = 0, que o `find` e o
+`foreach` do bionic tratam como ausente). O carregador Vulkan do processo escolhe o driver por `ro.hardware.vulkan` e,
+vazio (este PC), por `ro.board.platform`; com a plataforma do celular ele procuraria `vulkan.kalama.so`, então
+`PhoneHardware.keepVulkanDriver` põe a plataforma real em `ro.hardware.vulkan`, que ele lê primeiro. O EGL não muda
+(`ro.hardware.egl=mesa`, lido antes da plataforma).
+
+**`uname`** (#653): com `MOBILE_MODE_ARM_CPU` o filho do zygote, ainda root e antes do seccomp, faz
+`unshare(CLONE_NEWUTS)` e grava `aarch64` em `/proc/sys/kernel/arch`. O kernel do device (patch
+`kernel/patches/0104-uts-kernel.arch-writable-in-a-UTS-namespace-of-its-own.patch`) deixa esse sysctl gravável só num
+namespace UTS que não é o inicial, por quem tem `CAP_SYS_ADMIN` sobre ele; o resto do sistema segue `x86_64`. `uname -m`
+e `uname()` no app e nos filhos dizem `aarch64`. ART e bionic só usam `sysname` e `release`; no x86_64 o `AT_PLATFORM`
+é constante. Sem o patch a gravação falha, o namespace copiado fica igual ao real e o zygote só registra um aviso.
+
+**Perfil coerente**: os padrões do `PhoneHardware` (Snapdragon 8 Gen 2, Adreno 740) valem para todo perfil sem as
+chaves `SoC.*`/`GPU.*`, então um Pixel com a opção ARM vira "Pixel com Snapdragon". O `sm_s25u` (Galaxy S25 Ultra)
+traz as próprias: `QTI`/`SM8750`, plataforma e board `sun`, `Adreno (TM) 830` com device ID `0x44050001` (o chip id
+KGSL da tabela `freedreno_devices.py` do Mesa). Para um celular inteiro coerente: perfil Galaxy S25 Ultra + processador
+ARM + GPU de celular. Plataforma e modelo do SoC não conferidos em aparelho real.
+
+Limites: `getauxval(AT_HWCAP)` continua o do x86; as frequências em `/sys/devices/system/cpu` são as reais;
 `System.getProperty("os.arch")` não é tocado: em app x86 fica `x86_64`/`i686`; em app ARM vale o que a native bridge
 informar no `getAppEnv` (o ndk_translation de 32 bits traz `armv7l`).
 App com bibliotecas x86 que escolhe sozinho qual `.so` extrair pelo `Build.SUPPORTED_ABIS` (SoLoader, ReLinker) pode
