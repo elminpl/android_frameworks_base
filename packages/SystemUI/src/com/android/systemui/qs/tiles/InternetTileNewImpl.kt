@@ -40,6 +40,7 @@ import com.android.systemui.qs.tiles.dialog.InternetDialogManager
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.connectivity.AccessPointController
 import com.android.systemui.statusbar.pipeline.shared.ui.binder.InternetTileBinder
+import com.android.systemui.statusbar.pipeline.wifi.data.repository.PcWifiPresence
 import com.android.systemui.statusbar.pipeline.shared.ui.model.InternetTileModel
 import com.android.systemui.statusbar.pipeline.shared.ui.viewmodel.InternetTileViewModel
 import javax.inject.Inject
@@ -60,6 +61,7 @@ constructor(
     private val internetDialogManager: InternetDialogManager,
     private val accessPointController: AccessPointController,
     private val internetDetailsViewModelFactory: InternetDetailsViewModel.Factory,
+    private val wifiPresence: PcWifiPresence,
 ) :
     QSTileImpl<QSTile.BooleanState>(
         host,
@@ -82,7 +84,8 @@ constructor(
     }
 
     override fun isAvailable(): Boolean {
-        return !QsSplitInternetTile.isEnabled
+        // A PC without Wi-Fi hardware shows the ethernet tile instead.
+        return !QsSplitInternetTile.isEnabled && wifiPresence.isPresent()
     }
 
     override fun getTileLabel(): CharSequence =

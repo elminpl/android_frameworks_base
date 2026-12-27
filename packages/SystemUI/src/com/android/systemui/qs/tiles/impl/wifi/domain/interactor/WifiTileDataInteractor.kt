@@ -26,6 +26,7 @@ import com.android.systemui.res.R
 import com.android.systemui.shade.ShadeDisplayAware
 import com.android.systemui.statusbar.pipeline.airplane.data.repository.AirplaneModeRepository
 import com.android.systemui.statusbar.pipeline.shared.ui.model.WifiToggleState
+import com.android.systemui.statusbar.pipeline.wifi.data.repository.PcWifiPresence
 import com.android.systemui.statusbar.pipeline.wifi.domain.interactor.WifiInteractor
 import com.android.systemui.statusbar.pipeline.wifi.shared.model.WifiNetworkModel
 import com.android.systemui.statusbar.pipeline.wifi.ui.model.WifiIcon
@@ -42,6 +43,7 @@ constructor(
     @ShadeDisplayAware private val context: Context,
     airplaneModeRepository: AirplaneModeRepository,
     val wifiInteractor: WifiInteractor,
+    private val wifiPresence: PcWifiPresence,
 ) : QSTileDataInteractor<WifiTileModel> {
 
     private val notConnectedDescriptionFlow: Flow<CharSequence> =
@@ -109,7 +111,8 @@ constructor(
 
     override fun availability(user: UserHandle): Flow<Boolean> = flowOf(isAvailable())
 
-    fun isAvailable(): Boolean = QsSplitInternetTile.isEnabled
+    // A PC without Wi-Fi hardware shows the ethernet tile instead.
+    fun isAvailable(): Boolean = QsSplitInternetTile.isEnabled && wifiPresence.isPresent()
 
     private companion object {
         fun removeDoubleQuotes(string: String?): String? {

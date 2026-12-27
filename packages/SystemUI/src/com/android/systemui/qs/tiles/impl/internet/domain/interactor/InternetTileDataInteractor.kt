@@ -38,6 +38,7 @@ import com.android.systemui.statusbar.pipeline.mobile.domain.interactor.MobileIc
 import com.android.systemui.statusbar.pipeline.mobile.domain.model.SignalIconModel
 import com.android.systemui.statusbar.pipeline.shared.data.repository.ConnectivityRepository
 import com.android.systemui.statusbar.pipeline.shared.ui.model.InternetTileIconModel
+import com.android.systemui.statusbar.pipeline.wifi.data.repository.PcWifiPresence
 import com.android.systemui.statusbar.pipeline.wifi.domain.interactor.WifiInteractor
 import com.android.systemui.statusbar.pipeline.wifi.shared.model.WifiNetworkModel
 import com.android.systemui.statusbar.pipeline.wifi.ui.model.WifiIcon
@@ -64,6 +65,7 @@ constructor(
     mobileIconsInteractor: MobileIconsInteractor,
     mobileContextProvider: MobileContextProvider,
     wifiInteractor: WifiInteractor,
+    private val wifiPresence: PcWifiPresence,
 ) : QSTileDataInteractor<InternetTileModel> {
     private val internetLabel: String = context.getString(R.string.quick_settings_internet_label)
 
@@ -293,7 +295,7 @@ constructor(
         }
 
     override fun availability(user: UserHandle): Flow<Boolean> =
-        flowOf(!QsSplitInternetTile.isEnabled)
+        flowOf(!QsSplitInternetTile.isEnabled && wifiPresence.isPresent())
 
     private companion object {
         val NOT_CONNECTED_NETWORKS_UNAVAILABLE =

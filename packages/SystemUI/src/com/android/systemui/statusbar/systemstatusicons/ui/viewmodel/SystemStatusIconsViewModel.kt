@@ -18,6 +18,7 @@ package com.android.systemui.statusbar.systemstatusicons.ui.viewmodel
 
 import android.content.Context
 import com.android.systemui.lifecycle.HydratedActivatable
+import com.android.systemui.statusbar.pipeline.wifi.data.repository.PcWifiPresence
 import com.android.systemui.statusbar.systemstatusicons.SystemStatusIconsInCompose
 import com.android.systemui.statusbar.systemstatusicons.airplane.ui.viewmodel.AirplaneModeIconViewModel
 import com.android.systemui.statusbar.systemstatusicons.alarm.ui.viewmodel.NextAlarmIconViewModel
@@ -90,6 +91,7 @@ constructor(
     vpnIconViewModelFactory: VpnIconViewModel.Factory,
     wifiIconViewModelFactory: WifiIconViewModel.Factory,
     zenModeIconViewModelFactory: ZenModeIconViewModel.Factory,
+    wifiPresence: PcWifiPresence,
 ) : HydratedActivatable(), SystemStatusIconsViewModel {
 
     init {
@@ -159,8 +161,11 @@ constructor(
         combine(
             orderedIconSlotNamesInteractor.orderedIconSlotNames,
             systemStatusIconBlocklistInteractor.blockedIconSlots,
-        ) { slotNames, blockedSlots ->
-            sortViewModelsBySlotNames(slotNames.toSet()).filterNot { it.slotName in blockedSlots }
+            wifiPresence.present,
+        ) { slotNames, blockedSlots, isWifiPresent ->
+            sortViewModelsBySlotNames(slotNames.toSet()).filterNot {
+                it.slotName in blockedSlots || (it === wifiIcon && !isWifiPresent)
+            }
         }
 
     override val iconViewModels by

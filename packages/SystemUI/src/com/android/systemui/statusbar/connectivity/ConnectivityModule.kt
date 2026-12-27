@@ -299,6 +299,8 @@ interface ConnectivityModule {
                     ),
                 instanceId = uiEventLogger.getNewInstanceId(),
                 policy = QSTilePolicy.Restricted(listOf(UserManager.DISALLOW_CHANGE_WIFI_STATE)),
+                // A PC without Wi-Fi hides the tile; a Wi-Fi adapter plugged later brings it back.
+                autoRemoveOnUnavailable = false,
                 category = TileCategory.CONNECTIVITY,
             )
 
