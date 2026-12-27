@@ -120,6 +120,15 @@ interface WindowDecorationActions {
     /** PC: creates a desk, moves the window there and switches to that desk. */
     fun onMoveToNewDesk(taskInfo: RunningTaskInfo)
 
+    /**
+     * PC: the other desks of the window's display, as pairs of the desk id and its number among
+     * the desks. Empty when there is nowhere to move the window.
+     */
+    fun getOtherDesks(taskInfo: RunningTaskInfo): List<Pair<Int, Int>>
+
+    /** PC: moves the window to the desk [deskId]. */
+    fun onMoveToDesk(taskInfo: RunningTaskInfo, deskId: Int)
+
     /** Opens the handle menu. */
     fun onOpenHandleMenu(taskId: Int)
 
