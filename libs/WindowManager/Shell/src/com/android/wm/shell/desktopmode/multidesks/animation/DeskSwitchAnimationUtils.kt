@@ -137,17 +137,25 @@ object DeskSwitchAnimationUtils {
     /** Describes a desk changing opacity. */
     class DeskOpacityChange(val leashes: List<SurfaceControl>, var alpha: Float)
 
-    /** A property to animate the |alpha| of a [DeskOpacityChange]. */
+    /**
+     * Alpha is animated on a 0..[ALPHA_SPRING_SCALE] range. PhysicsAnimator springs stop once they
+     * are within 1.0 of the target, which on a plain 0..1 alpha ends the fade in two or three
+     * frames. The scale makes that threshold about 1/255 of the fade.
+     */
+    const val ALPHA_SPRING_SCALE = 255f
+
+    /** A property to animate the |alpha| of a [DeskOpacityChange], scaled by [ALPHA_SPRING_SCALE]. */
     class DeskAlphaProperty(private val tx: SurfaceControl.Transaction) :
         FloatPropertyCompat<DeskOpacityChange>("DeskAlpha") {
 
         override fun getValue(aw: DeskOpacityChange?): Float {
-            return aw?.alpha ?: 0f
+            return (aw?.alpha ?: 0f) * ALPHA_SPRING_SCALE
         }
 
         override fun setValue(aw: DeskOpacityChange, value: Float) {
-            aw.alpha = value
-            aw.leashes.forEach { l -> tx.setAlpha(l, value) }
+            val alpha = (value / ALPHA_SPRING_SCALE).coerceIn(0f, 1f)
+            aw.alpha = alpha
+            aw.leashes.forEach { l -> tx.setAlpha(l, alpha) }
             tx.setFrameTimeline(Choreographer.getInstance().vsyncId)
             tx.apply()
         }
