@@ -51,6 +51,7 @@ import android.view.SurfaceControlViewHost;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.WindowlessWindowManager;
+import android.window.DesktopExperienceFlags;
 import android.window.DesktopModeFlags;
 import android.window.SurfaceSyncGroup;
 import android.window.TaskConstants;
@@ -602,6 +603,22 @@ public abstract class WindowDecoration<T extends View & TaskFocusStateConsumer>
             startT.setCornerRadius(mTaskSurface, outResult.mCornerRadius);
             finishT.setCornerRadius(mTaskSurface, outResult.mCornerRadius);
         }
+        if (params.mClearShadowsAndCorners) {
+            clearShadowsAndCorners(startT);
+            clearShadowsAndCorners(finishT);
+        }
+    }
+
+    // Nothing above sets an absent shadow or corner, so what the task had stays unless cleared.
+    private void clearShadowsAndCorners(SurfaceControl.Transaction t) {
+        if (DesktopExperienceFlags.ENABLE_FREEFORM_BOX_SHADOWS_V2.isTrue()) {
+            final BoxShadowSettings noShadow = new BoxShadowSettings();
+            noShadow.boxShadows = new BoxShadowSettings.BoxShadowParams[0];
+            t.setBoxShadowSettings(mTaskSurface, noShadow);
+            t.setBorderSettings(mTaskSurface, new BorderSettings());
+        }
+        t.setShadowRadius(mTaskSurface, 0);
+        t.setCornerRadius(mTaskSurface, 0);
     }
 
     void onKeyguardStateChanged(boolean visible, boolean occluded) {
@@ -845,6 +862,8 @@ public abstract class WindowDecoration<T extends View & TaskFocusStateConsumer>
         int mCornerRadiusId = Resources.ID_NULL;
         int mBorderSettingsId = Resources.ID_NULL;
         int[] mBoxShadowSettingsIds = null;
+        // PC (#567): take the shadow, border and rounded corners off the task (a maximized one).
+        boolean mClearShadowsAndCorners;
 
         int mCaptionTopPadding;
         boolean mIsCaptionVisible;
@@ -875,6 +894,7 @@ public abstract class WindowDecoration<T extends View & TaskFocusStateConsumer>
 
             mShadowRadiusId = Resources.ID_NULL;
             mCornerRadiusId = Resources.ID_NULL;
+            mClearShadowsAndCorners = false;
 
             mCaptionTopPadding = 0;
             mIsCaptionVisible = false;
