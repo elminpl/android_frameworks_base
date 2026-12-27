@@ -43,8 +43,10 @@ namespace android {
 namespace {
 
 // Where the overrides of a user are written by system_server (MobileModeProps): one "name=value"
-// per line.
+// per line, "name=" to remove the property. The second file is for the apps that also see an ARM
+// phone (#653).
 constexpr const char* kOverridesFormat = "/data/system/pc-mobile-mode/%d.props";
+constexpr const char* kArmOverridesFormat = "/data/system/pc-mobile-mode/%d.arm.props";
 constexpr const char* kPropsDir = "/dev/__properties__";
 constexpr const char* kPropertyInfo = "/dev/__properties__/property_info";
 constexpr const char* kWorkDir = "/dev/.pc_props";
@@ -137,6 +139,28 @@ public:
         return true;
     }
 
+    // Hides a property: its trie node keeps its place but points to no prop_info, which is how
+    // bionic tells a name that is only a prefix of others (find and foreach skip it). A property
+    // that does not exist is already hidden.
+    bool remove(const std::string& name) {
+        auto* current = static_cast<TrieNode*>(toObject(0));
+        const char* remaining = name.c_str();
+        while (current != nullptr) {
+            const char* separator = strchr(remaining, '.');
+            const uint32_t length = separator ? separator - remaining : strlen(remaining);
+            if (length == 0 || current->children == 0) return true;
+            current = lookupNode(static_cast<TrieNode*>(toObject(current->children)), remaining,
+                                 length);
+            if (current == nullptr) return true;
+            if (separator == nullptr) {
+                current->prop = 0;
+                return true;
+            }
+            remaining = separator + 1;
+        }
+        return true;
+    }
+
 private:
     void* toObject(uint32_t offset) {
         return offset > mDataSize ? nullptr : mData + offset;
@@ -186,6 +210,18 @@ private:
         return nullptr;
     }
 
+    // Like findNode, without adding the name when it is missing.
+    TrieNode* lookupNode(TrieNode* trie, const char* name, uint32_t length) {
+        TrieNode* current = trie;
+        while (current != nullptr) {
+            const int order = compare(name, length, current->name, current->namelen);
+            if (order == 0) return current;
+            const uint32_t next = order < 0 ? current->left : current->right;
+            current = next == 0 ? nullptr : static_cast<TrieNode*>(toObject(next));
+        }
+        return nullptr;
+    }
+
     PropInfo* newInfo(const std::string& name, const std::string& value, uint32_t* offset) {
         void* memory = allocate(sizeof(PropInfo) + name.size() + 1, offset);
         if (memory == nullptr) return nullptr;
@@ -223,10 +259,11 @@ private:
 
 using Overrides = std::vector<std::pair<std::string, std::string>>;
 
-Overrides readOverrides(int userId) {
+Overrides readOverrides(int userId, bool armPhone) {
     Overrides out;
     std::string content;
-    if (!base::ReadFileToString(base::StringPrintf(kOverridesFormat, userId), &content)) {
+    const char* format = armPhone ? kArmOverridesFormat : kOverridesFormat;
+    if (!base::ReadFileToString(base::StringPrintf(format, userId), &content)) {
         return out;
     }
     size_t start = 0;
@@ -291,7 +328,8 @@ bool stageEditedCopy(const std::string& name, const Overrides& edits, const std:
         memcpy(to, from, size);
         AreaEditor editor(static_cast<uint8_t*>(to), size);
         for (const auto& [key, value] : edits) {
-            if (!editor.set(key, value)) ALOGW("Cannot set %s in %s", key.c_str(), name.c_str());
+            const bool done = value.empty() ? editor.remove(key) : editor.set(key, value);
+            if (!done) ALOGW("Cannot set %s in %s", key.c_str(), name.c_str());
         }
     }
     if (from != MAP_FAILED) munmap(from, size);
@@ -303,10 +341,11 @@ bool stageEditedCopy(const std::string& name, const Overrides& edits, const std:
 
 }  // namespace
 
-bool ApplyPcPropOverlay(int user_id) {
-    const Overrides overrides = readOverrides(user_id);
+bool ApplyPcPropOverlay(int user_id, bool arm_phone) {
+    const Overrides overrides = readOverrides(user_id, arm_phone);
     if (overrides.empty()) {
-        ALOGW("Mobile mode: no property overrides for user %d", user_id);
+        ALOGW("Mobile mode: no property overrides for user %d%s", user_id,
+              arm_phone ? " (ARM phone)" : "");
         return false;
     }
     properties::PropertyInfoAreaFile info;

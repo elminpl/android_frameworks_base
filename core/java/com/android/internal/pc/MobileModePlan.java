@@ -126,10 +126,13 @@ public final class MobileModePlan {
     }
 
     /**
-     * Builds the plan for a marked app. With {@code armAbi} the app also reads the ABI lists and
-     * the SoC of an ARM phone ({@link PhoneHardware}). That part is for the Java side of one app
-     * process only: the property file of the user (native side, shared by every marked app) is
-     * built without it, so the dynamic linker and the native bridge of the app keep the real list.
+     * Builds the plan for a marked app. With {@code armAbi} the app also reads the ABI lists, the
+     * SoC and the other traits of an ARM phone ({@link PhoneHardware}), with the translator traces
+     * hidden. The native side gets the same (#653): {@code MobileModeProps} writes a second
+     * property file with this plan for the apps that see an ARM phone. Nothing that loads native
+     * code in the app process reads these properties after the fork: the package manager chose
+     * the app's ABI at install, the zygote loaded the native bridge at boot, and the dynamic
+     * linker reads none of them.
      */
     @NonNull
     public static MobileModePlan create(@Nullable DeviceProfile profile, boolean armAbi) {
@@ -144,6 +147,7 @@ public final class MobileModePlan {
         if (armAbi) {
             putArmAbi(props);
             PhoneHardware.putSoc(props, profile);
+            PhoneHardware.putPhoneTraits(props, profile);
         }
         // Only a phone profile hides the PC features. "This PC" (no profile) and a desktop profile
         // (a Googlebook) leave them, so the Play Store offers the desktop apps again.

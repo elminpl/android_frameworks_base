@@ -20,6 +20,7 @@ import android.os.FileUtils;
 import android.util.ArrayMap;
 import android.util.Slog;
 
+import com.android.internal.pc.DeviceProfile;
 import com.android.internal.pc.DeviceProfileEdit;
 import com.android.internal.pc.DeviceProfileProvider;
 import com.android.internal.pc.MobileModePlan;
@@ -33,10 +34,10 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /**
- * Writes the system properties a marked app must see, as one {@code name=value} per line, for the
- * zygote to read when it forks the app (the native side of the mobile mode, see
- * {@code com_android_internal_os_PcPropOverlay.cpp}). The values are the ones of
- * {@link MobileModePlan}, so Java and native readers agree.
+ * Writes the system properties a marked app must see, as one {@code name=value} per line (an
+ * empty value removes the property), for the zygote to read when it forks the app (the native
+ * side of the mobile mode, see {@code com_android_internal_os_PcPropOverlay.cpp}). The values are
+ * the ones of {@link MobileModePlan}, so Java and native readers agree.
  */
 final class MobileModeProps {
     private static final String TAG = "PcMobileMode";
@@ -65,16 +66,24 @@ final class MobileModeProps {
         }
     }
 
+    // Two files: one for every marked app, and one with the ARM phone (ABI lists, SoC, no
+    // translator traces) for the marked apps that also see an ARM processor (#653). An empty value
+    // tells the zygote to remove the property.
     private void write(int userId, String profileId, @Nullable String edits) throws IOException {
-        final Map<String, String> props = new TreeMap<>(MobileModePlan.create(
-                DeviceProfileEdit.apply(new DeviceProfileProvider().find(profileId), edits))
-                .getProps());
-        final StringBuilder text = new StringBuilder();
-        props.forEach((name, value) -> text.append(name).append('=').append(value).append('\n'));
+        final DeviceProfile profile =
+                DeviceProfileEdit.apply(new DeviceProfileProvider().find(profileId), edits);
         DIR.mkdirs();
         FileUtils.setPermissions(DIR, 0755, -1, -1);
-        final File file = new File(DIR, userId + ".props");
-        final File temp = new File(DIR, userId + ".props.tmp");
+        writeFile(userId + ".props", MobileModePlan.create(profile, false).getProps());
+        writeFile(userId + ".arm.props", MobileModePlan.create(profile, true).getProps());
+    }
+
+    private static void writeFile(String name, Map<String, String> plan) throws IOException {
+        final StringBuilder text = new StringBuilder();
+        new TreeMap<>(plan).forEach(
+                (key, value) -> text.append(key).append('=').append(value).append('\n'));
+        final File file = new File(DIR, name);
+        final File temp = new File(DIR, name + ".tmp");
         Files.write(temp.toPath(), text.toString().getBytes(StandardCharsets.UTF_8));
         FileUtils.setPermissions(temp, 0644, -1, -1);
         Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);

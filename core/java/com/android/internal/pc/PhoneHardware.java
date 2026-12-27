@@ -17,6 +17,7 @@ package com.android.internal.pc;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.os.SystemProperties;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.util.Slog;
@@ -85,12 +86,67 @@ final class PhoneHardware {
         {"MESA_VK_DRIVER_VERSION_OVERRIDE", "GPU.VkDriverVersion"},
     };
 
+    /**
+     * Properties of this PC that no phone has, the traces of the ARM translator and of an
+     * emulator (#653), and what a phone answers instead. An empty value hides the property: the
+     * Java side reads "" as for a missing one, and the zygote's property overlay removes it.
+     * Nothing in the app process needs them after the fork: the native bridge was loaded by the
+     * zygote at boot from {@code ro.dalvik.vm.native.bridge}, and ARM executables run through
+     * binfmt_misc, set up by init. {@code ro.dalvik.vm.isa.*} stay: the app's own process reads
+     * them to find the ISA of its secondary dex code.
+     */
+    private static final String[][] PHONE_TRACES = {
+        {"ro.dalvik.vm.native.bridge", "0"},
+        {"ro.enable.native.bridge.exec", ""},
+        {"ro.berberis.version", ""},
+        {"ro.kernel.qemu", ""},
+        {"ro.boot.qemu", ""},
+    };
+
+    private static final String PLATFORM = "ro.board.platform";
+    private static final String VULKAN_HAL = "ro.hardware.vulkan";
+
     private PhoneHardware() {}
 
     /** Puts the SoC properties of the profile, or the defaults, into {@code props}. */
     static void putSoc(@NonNull Map<String, String> props, @Nullable DeviceProfile profile) {
         for (String[] entry : SOC) {
             props.put(entry[1], get(profile, entry[0], entry[2]));
+        }
+        keepVulkanDriver(props);
+    }
+
+    /**
+     * Puts what else a phone shows next to its ARM processor (#653): the boot hardware name of
+     * the profile, a phone's build characteristics and no translator or emulator traces.
+     */
+    static void putPhoneTraits(@NonNull Map<String, String> props,
+            @Nullable DeviceProfile profile) {
+        for (String[] entry : PHONE_TRACES) {
+            if (!entry[1].isEmpty() || !SystemProperties.get(entry[0]).isEmpty()) {
+                props.put(entry[0], entry[1]);
+            }
+        }
+        final String hardware = profile == null ? null : profile.get("Build.HARDWARE");
+        if (hardware != null) {
+            props.put("ro.boot.hardware", hardware);
+        }
+        // "desktop" on this PC; a phone build says "default" (or what its profile says). A
+        // desktop profile (a Googlebook) keeps it.
+        if (profile == null || !profile.isDesktop()) {
+            props.put("ro.build.characteristics",
+                    get(profile, "Build.CHARACTERISTICS", "default"));
+        }
+    }
+
+    // The Vulkan loader of the app process picks its driver by ro.hardware.vulkan and, when that
+    // is empty (this PC), by ro.board.platform. With the phone's platform the app would find no
+    // driver, so the real platform moves to ro.hardware.vulkan, the property it reads first.
+    private static void keepVulkanDriver(@NonNull Map<String, String> props) {
+        final String real = SystemProperties.get(PLATFORM);
+        if (SystemProperties.get(VULKAN_HAL).isEmpty() && !real.isEmpty()
+                && !real.equals(props.get(PLATFORM))) {
+            props.put(VULKAN_HAL, real);
         }
     }
 

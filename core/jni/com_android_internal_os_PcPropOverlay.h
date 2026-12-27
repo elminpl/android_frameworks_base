@@ -21,7 +21,9 @@ namespace android {
 // Mobile mode (docs/pc-mobile-mode.md): gives the calling process, and the children it execs, its
 // own view of the system properties, with the values of the chosen device profile. Must run in a
 // zygote child that is still root and already in its own mount namespace. Returns false, and leaves
-// the properties untouched, when anything fails or there is nothing to override.
-bool ApplyPcPropOverlay(int user_id);
+// the properties untouched, when anything fails or there is nothing to override. With arm_phone
+// (#653) it reads the file of the apps that also see an ARM phone: the same values plus the ARM ABI
+// lists, the SoC and the translator traces hidden. An empty value in the file removes the property.
+bool ApplyPcPropOverlay(int user_id, bool arm_phone);
 
 }  // namespace android
