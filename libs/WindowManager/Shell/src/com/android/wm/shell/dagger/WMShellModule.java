@@ -2082,7 +2082,8 @@ public abstract class WMShellModule {
             @ShellMainThread Handler mainHandler,
             @ShellMainThread ShellExecutor mainExecutor,
             DesktopState desktopState,
-            DeviceStateManager deviceStateManager
+            DeviceStateManager deviceStateManager,
+            Lazy<DesktopTasksController> desktopTasksController
     ) {
         if (!desktopState.canEnterDesktopMode()) {
             return Optional.empty();
@@ -2103,7 +2104,8 @@ public abstract class WMShellModule {
                         mainHandler,
                         mainExecutor,
                         desktopState,
-                        deviceStateManager));
+                        deviceStateManager,
+                        desktopTasksController));
     }
 
     @WMSingleton

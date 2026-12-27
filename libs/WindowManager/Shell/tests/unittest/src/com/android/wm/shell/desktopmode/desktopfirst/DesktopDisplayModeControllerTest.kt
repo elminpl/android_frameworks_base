@@ -52,6 +52,7 @@ import com.android.wm.shell.ShellTestCase
 import com.android.wm.shell.TestRunningTaskInfoBuilder
 import com.android.wm.shell.common.DisplayController
 import com.android.wm.shell.common.ShellExecutor
+import com.android.wm.shell.desktopmode.DesktopTasksController
 import com.android.wm.shell.desktopmode.desktopwallpaperactivity.DesktopWallpaperActivityTokenProvider
 import com.android.wm.shell.shared.desktopmode.FakeDesktopState
 import com.android.wm.shell.sysui.ShellCommandHandler
@@ -108,6 +109,7 @@ class DesktopDisplayModeControllerTest(
     private val mainHandler = mock<Handler>()
     private val mainExecutor = mock<ShellExecutor>()
     private val deviceStateManager = mock<DeviceStateManager>()
+    private val desktopTasksController = mock<DesktopTasksController>()
 
     private lateinit var controller: DesktopDisplayModeController
 
@@ -160,6 +162,7 @@ class DesktopDisplayModeControllerTest(
                 mainExecutor,
                 desktopState,
                 deviceStateManager,
+                { desktopTasksController },
             )
         runningTasks.add(freeformTask)
         runningTasks.add(fullscreenTask)

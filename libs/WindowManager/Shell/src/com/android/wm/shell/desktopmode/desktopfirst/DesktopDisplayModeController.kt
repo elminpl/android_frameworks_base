@@ -46,6 +46,7 @@ import com.android.wm.shell.RootTaskDisplayAreaOrganizer
 import com.android.wm.shell.ShellTaskOrganizer
 import com.android.wm.shell.common.DisplayController
 import com.android.wm.shell.common.ShellExecutor
+import com.android.wm.shell.desktopmode.DesktopTasksController
 import com.android.wm.shell.desktopmode.desktopwallpaperactivity.DesktopWallpaperActivityTokenProvider
 import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_DESKTOP_MODE
 import com.android.wm.shell.shared.annotations.ShellMainThread
@@ -55,6 +56,7 @@ import com.android.wm.shell.sysui.ShellController
 import com.android.wm.shell.sysui.ShellInit
 import com.android.wm.shell.sysui.UserChangeListener
 import com.android.wm.shell.transition.Transitions
+import dagger.Lazy
 import java.io.PrintWriter
 
 /** Controls the display windowing mode in desktop mode */
@@ -74,6 +76,8 @@ class DesktopDisplayModeController(
     @ShellMainThread private val mainExecutor: ShellExecutor,
     private val desktopState: DesktopState,
     private val deviceStateManager: DeviceStateManager,
+    // Lazy: DesktopTasksController depends on this controller.
+    private val desktopTasksController: Lazy<DesktopTasksController>,
 ) {
 
     /**
@@ -274,9 +278,23 @@ class DesktopDisplayModeController(
         desktopWallpaperActivityTokenProvider.getToken(displayId)?.let { token ->
             wct.setWindowingMode(token, WINDOWING_MODE_FULLSCREEN)
         }
-        transitions.startTransition(TRANSIT_CHANGE, wct, /* handler= */ null)
+        // PC (#486): the tablet UI shows no windows, so the active desk's freeform tasks go
+        // fullscreen together with the display.
+        val deskExit =
+            if (isPcTabletUiTarget(targetDisplayWindowingMode)) {
+                desktopTasksController.get().addMoveActiveDeskTasksToFullscreenChanges(wct, displayId)
+            } else {
+                null
+            }
+        val transition = transitions.startTransition(TRANSIT_CHANGE, wct, /* handler= */ null)
+        deskExit?.invoke(transition)
         rememberTaskMoveAllowed(tdaInfo.token, taskMoveAllowed)
     }
+
+    private fun isPcTabletUiTarget(targetDisplayWindowingMode: Int) =
+        targetDisplayWindowingMode == TOUCH_FIRST_DISPLAY_WINDOWING_MODE &&
+            desktopState.isPcDevice &&
+            isPcTabletUiSwitchEnabled()
 
     private fun rememberTaskMoveAllowed(token: WindowContainerToken, allowed: Boolean) {
         if (allowed) taskMoveAllowedAreas.add(token) else taskMoveAllowedAreas.remove(token)
