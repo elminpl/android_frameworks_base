@@ -16125,6 +16125,42 @@ public class AudioService extends IAudioService.Stub
         return mPlaybackMonitor.getActivePlaybackConfigurations(isPrivileged);
     }
 
+    @Override
+    @android.annotation.EnforcePermission(anyOf = {
+            MODIFY_AUDIO_SETTINGS_PRIVILEGED, MODIFY_AUDIO_ROUTING })
+    /** @see AudioManager#getPcAppVolume(String, int) */
+    public int getPcAppVolume(String packageName, int userId) {
+        super.getPcAppVolume_enforcePermission();
+        Objects.requireNonNull(packageName);
+        final long token = Binder.clearCallingIdentity();
+        try {
+            return mPlaybackMonitor.getPcAppVolume(packageName, userId);
+        } finally {
+            Binder.restoreCallingIdentity(token);
+        }
+    }
+
+    @Override
+    @android.annotation.EnforcePermission(anyOf = {
+            MODIFY_AUDIO_SETTINGS_PRIVILEGED, MODIFY_AUDIO_ROUTING })
+    /** @see AudioManager#setPcAppVolume(String, int, int) */
+    public void setPcAppVolume(String packageName, int userId, int percent) {
+        super.setPcAppVolume_enforcePermission();
+        Objects.requireNonNull(packageName);
+        final long token = Binder.clearCallingIdentity();
+        try {
+            int uid;
+            try {
+                uid = mContext.getPackageManager().getPackageUidAsUser(packageName, userId);
+            } catch (PackageManager.NameNotFoundException e) {
+                uid = -1;
+            }
+            mPlaybackMonitor.setPcAppVolume(packageName, userId, uid, percent);
+        } finally {
+            Binder.restoreCallingIdentity(token);
+        }
+    }
+
     public int trackPlayer(PlayerBase.PlayerIdCard pic) {
         if (pic != null && pic.mAttributes != null) {
             validateAudioAttributesUsage(pic.mAttributes);

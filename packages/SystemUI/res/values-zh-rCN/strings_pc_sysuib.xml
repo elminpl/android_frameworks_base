@@ -25,4 +25,6 @@
     <string name="quick_settings_pc_mobile_mode_label">手机模式</string>
     <string name="quick_settings_pc_mobile_mode_this_pc">本电脑</string>
     <string name="pc_status_power_options_description">电源选项</string>
+    <string name="pc_app_volume_title">应用音量</string>
+    <string name="pc_app_volume_toggle_mute">将%1$s静音或取消静音</string>
 </resources>

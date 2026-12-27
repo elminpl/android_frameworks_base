@@ -86,6 +86,8 @@ public final class PlaybackActivityMonitor
     /*package*/ static final int VOLUME_SHAPER_SYSTEM_FADEOUT_ID = 2;
     /*package*/ static final int VOLUME_SHAPER_SYSTEM_MUTE_AWAIT_CONNECTION_ID = 3;
     /*package*/ static final int VOLUME_SHAPER_SYSTEM_STRONG_DUCK_ID = 4;
+    /*package*/ static final int VOLUME_SHAPER_PC_APP_VOLUME_ID = 5;
+    private static final long PC_APP_VOLUME_RAMP_MS = 50;
     /*package*/ static final String EVENT_TYPE_FADE_OUT = "fading out";
     /*package*/ static final String EVENT_TYPE_FADE_IN = "fading in";
 
@@ -164,6 +166,7 @@ public final class PlaybackActivityMonitor
     private int mPrivilegedAlarmActiveCount = 0;
     private final Consumer<AudioDeviceAttributes> mMuteAwaitConnectionTimeoutCb;
     private final FadeOutManager mFadeOutManager = new FadeOutManager();
+    private final PcAppVolumeHelper mPcAppVolume;
 
     PlaybackActivityMonitor(Context context, int maxAlarmVolume,
             Consumer<AudioDeviceAttributes> muteTimeoutCallback,
@@ -174,7 +177,58 @@ public final class PlaybackActivityMonitor
         AudioPlaybackConfiguration.sPlayerDeathMonitor = this;
         mMuteAwaitConnectionTimeoutCb = muteTimeoutCallback;
         mIsStreamMutedCb = isStreamMutedCb;
+        mPcAppVolume = new PcAppVolumeHelper(context.getContentResolver());
         initEventHandler();
+    }
+
+    //=================================================================
+    // PC per-app volume (#654)
+
+    /*package*/ int getPcAppVolume(@NonNull String packageName, int userId) {
+        return mPcAppVolume.getPercent(packageName, userId);
+    }
+
+    /** Saves the level of the app and applies it at once to every player of its uid. */
+    /*package*/ void setPcAppVolume(@NonNull String packageName, int userId, int uid,
+            int percent) {
+        mPcAppVolume.setPercent(packageName, userId, uid, percent);
+        if (uid < 0) {
+            return;
+        }
+        final float gain = mPcAppVolume.getGainForUid(uid);
+        synchronized (mPlayerLock) {
+            for (AudioPlaybackConfiguration apc : mPlayers.values()) {
+                if (apc.getClientUid() == uid) {
+                    applyPcAppVolume(apc, gain);
+                }
+            }
+        }
+    }
+
+    @GuardedBy("mPlayerLock")
+    private void maybeApplyPcAppVolume(@NonNull AudioPlaybackConfiguration apc) {
+        final int uid = apc.getClientUid();
+        if (mPcAppVolume.hasLevel(uid)) {
+            applyPcAppVolume(apc, mPcAppVolume.getGainForUid(uid));
+        }
+    }
+
+    private static void applyPcAppVolume(@NonNull AudioPlaybackConfiguration apc, float gain) {
+        if (apc.getPlayerType() == AudioPlaybackConfiguration.PLAYER_TYPE_JAM_SOUNDPOOL) {
+            return;
+        }
+        final VolumeShaper.Configuration shape = new VolumeShaper.Configuration.Builder()
+                .setId(VOLUME_SHAPER_PC_APP_VOLUME_ID)
+                .setCurve(new float[] { 0.f, 1.f } /* times */,
+                        new float[] { gain, gain } /* volumes */)
+                .setOptionFlags(VolumeShaper.Configuration.OPTION_FLAG_CLOCK_TIME)
+                .setDuration(PC_APP_VOLUME_RAMP_MS)
+                .build();
+        try {
+            apc.getPlayerProxy().applyVolumeShaper(shape, VolumeShaper.Operation.PLAY);
+        } catch (Exception e) {
+            Log.w(TAG, "Could not set app volume of piid " + apc.getPlayerInterfaceId(), e);
+        }
     }
 
     //=================================================================
@@ -256,6 +310,7 @@ public final class PlaybackActivityMonitor
             }
         }
         var packages = mContext.getPackageManager().getPackagesForUid(apc.getClientUid());
+        mPcAppVolume.onPlayerTracked(apc.getClientUid(), packages);
         sEventLogger.enqueue(new NewPlayerEvent(
                     apc,
                     packages != null && packages.length > 0 ? packages[0] : null
@@ -409,6 +464,7 @@ public final class PlaybackActivityMonitor
             }
             if (change) {
                 if (event == AudioPlaybackConfiguration.PLAYER_STATE_STARTED) {
+                    maybeApplyPcAppVolume(apc);
                     mDuckingManager.checkDuck(apc);
                     mFadeOutManager.checkFade(apc);
                 }
@@ -688,6 +744,7 @@ public final class PlaybackActivityMonitor
     protected void dump(PrintWriter pw) {
         // players
         pw.println("## PlaybackActivityMonitor");
+        mPcAppVolume.dump(pw);
         synchronized(mPlayerLock) {
             pw.println("  playback listeners:");
             for (PlayMonitorClient pmc : mClients) {

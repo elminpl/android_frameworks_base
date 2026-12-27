@@ -55,6 +55,7 @@ import android.annotation.SuppressLint;
 import android.annotation.SystemApi;
 import android.annotation.SystemService;
 import android.annotation.TestApi;
+import android.annotation.UserIdInt;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.compat.CompatChanges;
@@ -1773,6 +1774,43 @@ public class AudioManager {
         final IAudioService service = getService();
         try {
             return service.getVolumeGroupVolumeIndex(groupId);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Returns the volume of an app on the PC desktop, from 0 to 100. Apps that were never
+     * changed play at 100.
+     * @hide
+     */
+    @RequiresPermission(anyOf = {
+            android.Manifest.permission.MODIFY_AUDIO_SETTINGS_PRIVILEGED,
+            android.Manifest.permission.MODIFY_AUDIO_ROUTING
+    })
+    public int getPcAppVolume(@NonNull String packageName, @UserIdInt int userId) {
+        final IAudioService service = getService();
+        try {
+            return service.getPcAppVolume(packageName, userId);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Sets the volume of an app on the PC desktop, from 0 to 100. The level scales every
+     * player of the app and is kept for the user.
+     * @hide
+     */
+    @RequiresPermission(anyOf = {
+            android.Manifest.permission.MODIFY_AUDIO_SETTINGS_PRIVILEGED,
+            android.Manifest.permission.MODIFY_AUDIO_ROUTING
+    })
+    public void setPcAppVolume(@NonNull String packageName, @UserIdInt int userId,
+            @IntRange(from = 0, to = 100) int percent) {
+        final IAudioService service = getService();
+        try {
+            service.setPcAppVolume(packageName, userId, percent);
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
         }
