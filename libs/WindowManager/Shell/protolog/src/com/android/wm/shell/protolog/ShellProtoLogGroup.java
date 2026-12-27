@@ -40,7 +40,9 @@ public enum ShellProtoLogGroup implements IProtoLogGroup {
     WM_SHELL_STARTING_WINDOW(Consts.ENABLE_DEBUG, false, Consts.TAG_WM_STARTING_WINDOW),
     WM_SHELL_REMOVE_STARTING_TRACKER(Consts.ENABLE_DEBUG, false, Consts.TAG_WM_STARTING_WINDOW),
     WM_SHELL_BACK_PREVIEW(Consts.ENABLE_DEBUG, true, "ShellBackPreview"),
-    WM_SHELL_RECENT_TASKS(Consts.ENABLE_DEBUG, true, "RecentTasksController"),
+    // Off in logcat: it logs every task of every desk on each list reload, hundreds of lines a
+    // minute, and pushed the lines of the other groups out of the logs of a bug report (#606).
+    WM_SHELL_RECENT_TASKS(Consts.ENABLE_DEBUG, false, "RecentTasksController"),
     WM_SHELL_TASK_OBSERVER(Consts.ENABLE_DEBUG, true, Consts.TAG_WM_SHELL),
     // TODO(b/282232877): turn logToLogcat to false.
     WM_SHELL_PICTURE_IN_PICTURE(Consts.ENABLE_DEBUG, true, Consts.TAG_WM_SHELL),
