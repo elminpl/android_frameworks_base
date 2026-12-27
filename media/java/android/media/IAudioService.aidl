@@ -892,4 +892,10 @@ interface IAudioService {
     @EnforcePermission("MODIFY_PHONE_STATE")
     IAudioModeSession createAudioModeSession(in AudioModeSessionRequest request,
             in IAudioModeSessionCallback callback);
+
+    @EnforcePermission(anyOf = {"MODIFY_AUDIO_SETTINGS_PRIVILEGED", "MODIFY_AUDIO_ROUTING"})
+    int getPcAppVolume(String packageName, int userId);
+
+    @EnforcePermission(anyOf = {"MODIFY_AUDIO_SETTINGS_PRIVILEGED", "MODIFY_AUDIO_ROUTING"})
+    void setPcAppVolume(String packageName, int userId, int percent);
 }

@@ -24,6 +24,8 @@ object VolumePanelComponents {
     const val MEDIA_INPUT: VolumePanelComponentKey = "media_input"
     const val BOTTOM_BAR: VolumePanelComponentKey = "bottom_bar"
     const val VOLUME_SLIDERS: VolumePanelComponentKey = "volume_sliders"
+    // Sorted right after VOLUME_SLIDERS, since content components are laid out by key.
+    const val APP_VOLUME: VolumePanelComponentKey = "volume_sliders_apps"
     const val CAPTIONING: VolumePanelComponentKey = "captioning"
     const val SPATIAL_AUDIO: VolumePanelComponentKey = "spatial_audio"
     const val ANC: VolumePanelComponentKey = "anc"

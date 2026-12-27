@@ -25,4 +25,6 @@
     <string name="quick_settings_pc_mobile_mode_label">Phone mode</string>
     <string name="quick_settings_pc_mobile_mode_this_pc">This PC</string>
     <string name="pc_status_power_options_description">Power options</string>
+    <string name="pc_app_volume_title">App volume</string>
+    <string name="pc_app_volume_toggle_mute">Mute or unmute %1$s</string>
 </resources>
