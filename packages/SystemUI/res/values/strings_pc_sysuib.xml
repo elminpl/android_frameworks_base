@@ -23,4 +23,5 @@
     <string name="quick_settings_pc_tablet_mode_label">Tablet mode</string>
     <string name="quick_settings_pc_mobile_mode_label">Phone mode</string>
     <string name="quick_settings_pc_mobile_mode_this_pc">This PC</string>
+    <string name="pc_status_power_options_description">Power options</string>
 </resources>

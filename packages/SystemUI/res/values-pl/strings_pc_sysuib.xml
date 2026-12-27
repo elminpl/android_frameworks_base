@@ -19,4 +19,5 @@
     <string name="quick_settings_pc_tablet_mode_label">Tryb tabletu</string>
     <string name="quick_settings_pc_mobile_mode_label">Tryb telefonu</string>
     <string name="quick_settings_pc_mobile_mode_this_pc">Ten komputer</string>
+    <string name="pc_status_power_options_description">Opcje zasilania</string>
 </resources>

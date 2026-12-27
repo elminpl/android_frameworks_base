@@ -110,6 +110,7 @@ import com.android.systemui.clock.ui.composable.Clock
 import com.android.systemui.clock.ui.composable.ClockLegacy
 import com.android.systemui.clock.ui.viewmodel.AmPmStyle
 import com.android.systemui.clock.ui.viewmodel.ClockViewModel
+import com.android.systemui.common.shared.model.ContentDescription
 import com.android.systemui.common.shared.model.Icon as IconModel
 import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.common.ui.compose.Icon
@@ -950,6 +951,7 @@ private fun StatusTray(
                 .clickable(enabled = viewModel.isQuickSettingsChipClickable, onClick = onClick)
                 .padding(horizontal = horizontalPadding),
     ) {
+        PowerStatusIcon(tint = colors.text)
         if (SystemStatusIconsInCompose.isEnabled) {
             SystemStatusIcons(
                 viewModelFactory = viewModel.systemStatusIconsViewModelFactory,
@@ -1349,6 +1351,7 @@ private fun QuickSettingsChip(
                     modifier = Modifier.align(Alignment.CenterVertically),
                 )
             }
+            PowerStatusIcon(tint = tint)
             if (SystemStatusIconsInCompose.isEnabled) {
                 SystemStatusIcons(
                     viewModelFactory = viewModel.systemStatusIconsViewModelFactory,
@@ -1417,6 +1420,23 @@ private fun QuickSettingsChip(
             }
         }
     }
+}
+
+/**
+ * The power symbol, first of the status icons: the button that holds them opens the panel with the
+ * power options, and this tells people they are there.
+ */
+@Composable
+private fun PowerStatusIcon(tint: Color) {
+    StatusBarIcon(
+        icon =
+            Icon.Resource(
+                resId = R.drawable.ic_qs_footer_power,
+                contentDescription =
+                    ContentDescription.Resource(R.string.pc_status_power_options_description),
+            ),
+        tint = tint,
+    )
 }
 
 @Composable
