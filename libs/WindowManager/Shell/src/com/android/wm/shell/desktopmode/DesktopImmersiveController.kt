@@ -21,6 +21,7 @@ import android.app.ActivityManager.RunningTaskInfo
 import android.app.WindowConfiguration.ACTIVITY_TYPE_HOME
 import android.graphics.Rect
 import android.os.IBinder
+import android.view.Display.DEFAULT_DISPLAY
 import android.view.SurfaceControl
 import android.view.WindowManager.TRANSIT_CHANGE
 import android.view.WindowManager.TRANSIT_FLAG_KEYGUARD_APPEARING
@@ -618,6 +619,12 @@ class DesktopImmersiveController(
         val innerPrefix = "$prefix  "
         pw.println("${prefix}DesktopImmersiveController")
         pw.println(innerPrefix + "pendingImmersiveTransitions=" + pendingImmersiveTransitions)
+        pw.println(innerPrefix + "deferredExits=" + deferredExits)
+        pw.println(
+            innerPrefix +
+                "fullImmersiveTask(default display)=" +
+                desktopUserRepositories.current.getTaskInFullImmersiveState(DEFAULT_DISPLAY)
+        )
     }
 
     /** The state of the currently running transition. */
