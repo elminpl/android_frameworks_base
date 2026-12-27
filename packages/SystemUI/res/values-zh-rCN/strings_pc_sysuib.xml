@@ -21,6 +21,7 @@
     <!-- QuickSettings: Label for the tile that turns tablet mode on or off: the built-in keyboard
          and touchpad turn off, so games show their touch controls. [CHAR LIMIT=NONE] -->
     <string name="quick_settings_pc_tablet_mode_label">平板模式</string>
+    <string name="quick_settings_pc_ethernet_disconnected">未连接</string>
     <string name="quick_settings_pc_mobile_mode_label">手机模式</string>
     <string name="quick_settings_pc_mobile_mode_this_pc">本电脑</string>
     <string name="pc_status_power_options_description">电源选项</string>
