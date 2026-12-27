@@ -1911,6 +1911,28 @@ static void ShowArmCpuinfo() {
     }
 }
 
+// Mobile mode, ARM phone (#653): uname() and /proc/sys/kernel/arch say aarch64 for the marked app
+// and the children it execs. The app gets its own UTS namespace, where our kernel lets root rewrite
+// the machine name (kernel patch "uts: kernel.arch writable in a UTS namespace of its own"). With a
+// kernel without it the write fails, the copy of the namespace stays identical to the real one and
+// uname keeps x86_64. Nothing in the runtime reads the machine name: ART and bionic only use
+// sysname and release.
+static constexpr const char* kUtsArchFile = "/proc/sys/kernel/arch";
+static constexpr const char kArmMachine[] = "aarch64";
+
+static void ShowArmMachine() {
+    if (unshare(CLONE_NEWUTS) != 0) {
+        ALOGW("Mobile mode: cannot unshare the UTS namespace: %s", strerror(errno));
+        return;
+    }
+    android::base::unique_fd fd(open(kUtsArchFile, O_WRONLY | O_CLOEXEC));
+    if (fd.get() < 0 ||
+        TEMP_FAILURE_RETRY(write(fd.get(), kArmMachine, sizeof(kArmMachine) - 1)) !=
+                static_cast<ssize_t>(sizeof(kArmMachine) - 1)) {
+        ALOGW("Mobile mode: uname keeps the real machine: %s", strerror(errno));
+    }
+}
+
 static void BindMountStorageToLowerFs(const userid_t user_id, const uid_t uid,
     const char* dir_name, const char* package, fail_fn_t fail_fn) {
     bool hasSdcardFs = IsSdcardfsUsed();
@@ -2042,6 +2064,7 @@ static void SpecializeCommon(JNIEnv* env, uid_t uid, gid_t gid, jintArray gids, 
         MaskSelinuxEnforce();
         if ((runtime_flags & RuntimeFlags::MOBILE_MODE_ARM_CPU) != 0) {
             ShowArmCpuinfo();
+            ShowArmMachine();
         }
         android::ApplyPcPropOverlay(multiuser_get_user_id(uid),
                                     (runtime_flags & RuntimeFlags::MOBILE_MODE_ARM_CPU) != 0);
