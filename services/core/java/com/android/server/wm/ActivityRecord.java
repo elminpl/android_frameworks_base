@@ -8441,9 +8441,15 @@ final class ActivityRecord extends WindowToken {
             return;
         }
 
+        // PC: compare the activity's own windowing mode before and after, not its old one with the
+        // new one of its parent. A desk window that fills the screen resolves its activity to full
+        // screen while the task stays freeform (applyFullscreenModeIfFillingDisplay), so the
+        // parent's mode always looked like a change. The camera compat policy then recomputed the
+        // configuration from inside this call, which looked like a change again: when a camera
+        // closed, system_server died of a StackOverflowError on android.display (#558).
         notifyCameraCompatPolicyConfigurationChangedIfNeeded(oldDisplayRotation,
                 newParentConfig.windowConfiguration.getDisplayRotation(), oldWindowingMode,
-                newParentConfig.windowConfiguration.getWindowingMode());
+                getWindowConfiguration().getWindowingMode());
 
         if (mVisibleRequested) {
             // It may toggle the UI for user to restart the size compatibility mode activity.
