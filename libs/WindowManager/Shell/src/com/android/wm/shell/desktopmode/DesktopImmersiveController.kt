@@ -47,6 +47,7 @@ import com.android.wm.shell.transition.Transitions.TransitionObserver
 import com.android.wm.shell.windowdecor.OnTaskResizeAnimationListener
 import com.android.wm.shell.windowdecor.extension.requestingImmersive
 import java.io.PrintWriter
+import java.util.function.Consumer
 
 /**
  * A controller to move tasks in/out of desktop's full immersive state where the task remains
@@ -412,6 +413,7 @@ class DesktopImmersiveController(
                     taskId,
                     pendingTransition.direction,
                 )
+                applyStateInPlace(pendingTransition)
                 updateBars(info)
                 return
             }
@@ -454,11 +456,59 @@ class DesktopImmersiveController(
         updateBars(info)
     }
 
+    /** Called for a task whose full immersive state changed with no change of its bounds. */
+    var onStateChangedInPlace: Consumer<RunningTaskInfo>? = null
+
+    /**
+     * A window whose bounds already are those of the other state gets no change in the transition:
+     * a maximized window fills the display while the taskbar auto hides, and so does a window that
+     * took full screen from there. The state used to stay as it was, so F11 never entered full
+     * immersive for such a window (the header and the bars stayed) and kept trying to (#606).
+     * Entering sets the state when the window fills its display, leaving drops it, and the header
+     * is laid out again for it.
+     */
+    private fun applyStateInPlace(pendingTransition: PendingTransition) {
+        val taskInfo = shellTaskOrganizer.getRunningTaskInfo(pendingTransition.taskId) ?: return
+        val repository = desktopUserRepositories.getProfile(taskInfo.userId)
+        val inImmersive = repository.isTaskInFullImmersiveState(taskInfo.taskId)
+        val bounds = taskInfo.configuration.windowConfiguration.bounds
+        when (pendingTransition.direction) {
+            Direction.ENTER -> {
+                if (inImmersive || !taskInfo.isFreeform) return
+                val layout = displayController.getDisplayLayout(taskInfo.displayId) ?: return
+                if (!bounds.isFullScreenOf(layout.width(), layout.height())) return
+                repository.setTaskInFullImmersiveState(
+                    displayId = taskInfo.displayId,
+                    taskId = taskInfo.taskId,
+                    immersive = true,
+                )
+                repository.saveBoundsBeforeFullImmersive(taskInfo.taskId, bounds)
+            }
+            Direction.EXIT -> {
+                if (!inImmersive) return
+                repository.setTaskInFullImmersiveState(
+                    displayId = taskInfo.displayId,
+                    taskId = taskInfo.taskId,
+                    immersive = false,
+                )
+                repository.removeBoundsBeforeFullImmersive(taskInfo.taskId)
+            }
+        }
+        logV(
+            "Task#%d already has its %s bounds %s: state set in place",
+            taskInfo.taskId,
+            pendingTransition.direction,
+            bounds,
+        )
+        onStateChangedInPlace?.accept(taskInfo)
+    }
+
     /**
      * Hides the status bar and the taskbar while the window of the display that the person took to
      * full screen is on screen, focused, and its app keeps its bars, and shows them again otherwise. An app
      * that asks to hide its bars hides them itself. The header comes back with the pointer at the
-     * top edge and the taskbar with the pointer at the bottom edge, as for any immersive app.
+     * top edge. The taskbar stays hidden until the window leaves full screen (#606), while for an
+     * app that hides its bars itself the pointer at the bottom edge brings it back.
      *
      * @param info of the transition that is ready, whose closing or hidden tasks do not count
      */
