@@ -40,4 +40,9 @@
     <!-- Apps whose window headers follow their task description when
          config_windowHeaderFollowsTaskDescription is true. Empty means every app. -->
     <string-array name="config_windowHeaderTaskDescriptionPackages" translatable="false" />
+
+    <!-- The width of the top right corner of a display that shows the header of its window in
+         full screen, with pc_immersive_corner_buttons on: about the header's minimize, maximize
+         and close buttons (three of 44dp, each with an 8dp margin). -->
+    <dimen name="desktop_immersive_corner_reveal_width">160dp</dimen>
 </resources>

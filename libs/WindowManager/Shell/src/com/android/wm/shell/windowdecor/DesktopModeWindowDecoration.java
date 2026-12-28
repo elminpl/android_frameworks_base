@@ -233,6 +233,9 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
     private final DesktopModeUiEventLogger mDesktopModeUiEventLogger;
     private boolean mIsRecentsTransitionRunning = false;
     private boolean mIsDragging = false;
+    // Whether the header of the window in full screen shows because the pointer reached it from
+    // the top right corner of the display (#531, ImmersiveCornerReveal).
+    private boolean mIsRevealedByPointer = false;
     /** The last calculated valid drag area of the task. */
     private Rect mLastValidDragArea = null;
 
@@ -528,7 +531,10 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
                 .isTaskInFullImmersiveState(taskInfo.taskId);
         updateRelayoutParams(mRelayoutParams, mContext, taskInfo, mSplitScreenController,
                 applyStartTransactionOnDraw, shouldSetTaskVisibilityPositionAndCrop,
-                mIsStatusBarVisible, mIsKeyguardVisibleAndOccluded, inFullImmersive,
+                // The header of a window in full screen shows with the status bar, and with the
+                // pointer in the top right corner of the display when that option is on (#531).
+                mIsStatusBarVisible || (inFullImmersive && mIsRevealedByPointer),
+                mIsKeyguardVisibleAndOccluded, inFullImmersive,
                 mIsDragging, mDisplayController.getInsetsState(taskInfo.displayId), hasGlobalFocus,
                 displayExclusionRegion,
                 /* shouldIgnoreCornerRadius= */ mIsRecentsTransitionRunning,
@@ -1626,6 +1632,37 @@ public class DesktopModeWindowDecoration extends WindowDecoration<WindowDecorLin
     @Override
     public boolean isLayoutMenuActive() {
         return mLayoutMenu != null;
+    }
+
+    /**
+     * Shows the header of the window in full screen while {@code isPointerOver}, the pointer being
+     * in the top right corner of the display or on the header it revealed (#531). A menu opened
+     * from the header keeps it until the menu closes.
+     */
+    void setRevealedByPointer(boolean isPointerOver) {
+        updateRevealedByPointer(isPointerOver
+                || (mIsRevealedByPointer && (isHandleMenuActive() || isLayoutMenuActive())));
+    }
+
+    /** The height of the header as last laid out, with the room above it for the status bar. */
+    int getLaidOutCaptionHeight() {
+        return mResult.mCaptionHeight;
+    }
+
+    /** Hides the header that {@link #setRevealedByPointer} showed, menus or not. */
+    void clearRevealedByPointer() {
+        updateRevealedByPointer(false);
+    }
+
+    private void updateRevealedByPointer(boolean isRevealed) {
+        if (mIsRevealedByPointer == isRevealed) return;
+        mIsRevealedByPointer = isRevealed;
+        // Out of full screen the header shows anyway, and the transition lays it out.
+        if (!mDesktopUserRepositories.getProfile(mTaskInfo.userId)
+                .isTaskInFullImmersiveState(mTaskInfo.taskId)) {
+            return;
+        }
+        relayout(mTaskInfo, mHasGlobalFocus, mExclusionRegion);
     }
 
     /**

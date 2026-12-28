@@ -47,6 +47,7 @@ import com.android.wm.shell.transition.Transitions.TransitionObserver
 import com.android.wm.shell.windowdecor.OnTaskResizeAnimationListener
 import com.android.wm.shell.windowdecor.extension.requestingImmersive
 import java.io.PrintWriter
+import java.util.function.BiConsumer
 import java.util.function.Consumer
 
 /**
@@ -536,21 +537,27 @@ class DesktopImmersiveController(
                     c.taskInfo?.taskId == taskId &&
                         (TransitionUtil.isClosingType(c.mode) || c.mode == TRANSIT_TO_BACK)
                 } ?: false
-            bars.update(
-                id,
-                shouldHide =
-                    taskInfo != null &&
-                        taskInfo.isVisible &&
-                        // Another window in front keeps this one visible, but the bars come back
-                        // with it until the full screen window is focused again.
-                        taskInfo.isFocused &&
-                        !isLeaving &&
-                        !isCoveredByTransition &&
-                        !isRecentsRunning &&
-                        (!taskInfo.requestingImmersive || !isFilledByAppRequest(taskInfo.taskId)),
-            )
+            val shouldHide =
+                taskInfo != null &&
+                    taskInfo.isVisible &&
+                    // Another window in front keeps this one visible, but the bars come back
+                    // with it until the full screen window is focused again.
+                    taskInfo.isFocused &&
+                    !isLeaving &&
+                    !isCoveredByTransition &&
+                    !isRecentsRunning &&
+                    (!taskInfo.requestingImmersive || !isFilledByAppRequest(taskInfo.taskId))
+            bars.update(id, shouldHide)
+            onBarsHiddenFor?.accept(id, if (shouldHide) taskId else null)
         }
     }
+
+    /**
+     * Told, for each display, the task whose full screen window hides the bars now, or null when
+     * none does: the header of that window comes back with the pointer in the top right corner
+     * (#531).
+     */
+    var onBarsHiddenFor: BiConsumer<Int, Int?>? = null
 
     /** Whether Overview is on its way or on screen: the taskbar is needed there. */
     private var isRecentsRunning = false

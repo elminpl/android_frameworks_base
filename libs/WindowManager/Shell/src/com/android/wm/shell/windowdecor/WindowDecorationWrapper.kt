@@ -514,6 +514,23 @@ private constructor(
         defaultWindowDecor?.onStatusBarHoverChanged(hoverX)
     }
 
+    /**
+     * Shows the header of a window in full screen while [isPointerOver] (#531, see
+     * [ImmersiveCornerReveal]). Only the desktop window decoration reacts.
+     */
+    fun setRevealedByPointer(isPointerOver: Boolean) {
+        desktopWindowDecor?.setRevealedByPointer(isPointerOver)
+    }
+
+    /** The height of the header as last laid out, or 0 for one that is not a desktop decoration. */
+    val laidOutCaptionHeight: Int
+        get() = desktopWindowDecor?.getLaidOutCaptionHeight() ?: 0
+
+    /** Hides the header that [setRevealedByPointer] showed. */
+    fun clearRevealedByPointer() {
+        desktopWindowDecor?.clearRevealedByPointer()
+    }
+
     /** Updates the window decoration on status bar visibility changed. */
     fun onInsetsStateChanged(insetsState: InsetsState) =
         when {
