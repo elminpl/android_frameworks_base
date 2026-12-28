@@ -182,17 +182,17 @@ fun calculateInitialBounds(
 }
 
 // The PC's taskbar is not always one of the framework's stable insets, so the maximized bounds (and
-// the test for them) use the desktop's stable bounds, which stop above the taskbar (#606).
+// the test for them) start from the desktop's stable bounds, which stop above the taskbar (#606).
 /**
  * Calculates the maximized bounds of a task given in the given [DisplayLayout], taking resizability
  * into consideration.
  */
 fun calculateMaximizeBounds(displayLayout: DisplayLayout, taskInfo: RunningTaskInfo): Rect {
-    val stableBounds = Rect()
-    displayLayout.getStableBoundsForDesktopMode(stableBounds)
+    val maximizeBounds = Rect()
+    displayLayout.getMaximizeBounds(maximizeBounds)
     if (taskInfo.isResizeable) {
-        // if resizable then expand to entire stable bounds (full display minus insets)
-        return Rect(stableBounds)
+        // if resizable then expand to entire maximize bounds (full display minus insets)
+        return Rect(maximizeBounds)
     } else {
         // if non-resizable then calculate max bounds according to aspect ratio
         val activityAspectRatio = calculateAspectRatio(taskInfo)
@@ -200,11 +200,11 @@ fun calculateMaximizeBounds(displayLayout: DisplayLayout, taskInfo: RunningTaskI
         val newSize =
             maximizeSizeGivenAspectRatio(
                 taskInfo,
-                Size(stableBounds.width(), stableBounds.height()),
+                Size(maximizeBounds.width(), maximizeBounds.height()),
                 activityAspectRatio,
                 captionInsets,
             )
-        return centerInArea(newSize, stableBounds, stableBounds.left, stableBounds.top)
+        return centerInArea(newSize, maximizeBounds, maximizeBounds.left, maximizeBounds.top)
     }
 }
 
@@ -301,13 +301,13 @@ fun WindowContainerTransaction.dropAlwaysOnTop(taskInfo: TaskInfo): WindowContai
 
 /** Returns whether the task is maximized. */
 fun isTaskMaximized(taskInfo: RunningTaskInfo, displayLayout: DisplayLayout): Boolean {
-    val stableBounds = Rect()
-    displayLayout.getStableBoundsForDesktopMode(stableBounds)
+    val maximizeBounds = Rect()
+    displayLayout.getMaximizeBounds(maximizeBounds)
     val currentTaskBounds = taskInfo.configuration.windowConfiguration.bounds
     return if (taskInfo.isResizeable) {
-        isTaskBoundsEqual(currentTaskBounds, stableBounds)
+        isTaskBoundsEqual(currentTaskBounds, maximizeBounds)
     } else {
-        isTaskWidthOrHeightEqual(currentTaskBounds, stableBounds)
+        isTaskWidthOrHeightEqual(currentTaskBounds, maximizeBounds)
     }
 }
 
@@ -379,6 +379,16 @@ fun decideDesktopTaskPlacementBounds(
             return requestedTaskBounds
         }
         val stableBounds = Rect().also { displayLayout.getStableBounds(it) }
+        // A window as large as the stable bounds or larger is a maximized one, also when it was
+        // maximized with other bars hidden than now. The maximized bounds can be larger than the
+        // stable ones, which the other windows are kept in.
+        if (
+            displayLayout.isPcAutoHideMaximizedOnly() &&
+                requestedTaskBounds.width() >= stableBounds.width() &&
+                requestedTaskBounds.height() >= stableBounds.height()
+        ) {
+            return Rect().also { displayLayout.getMaximizeBounds(it) }
+        }
         val finalBounds =
             Rect(requestedTaskBounds).apply {
                 // 1. Try to fit |requestedTaskBounds| in |stableBounds| without changing size

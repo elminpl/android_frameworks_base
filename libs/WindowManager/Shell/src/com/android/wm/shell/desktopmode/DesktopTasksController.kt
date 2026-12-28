@@ -3513,8 +3513,8 @@ class DesktopTasksController(
 
     fun isMaximizedToStableBoundsEdges(displayId: Int, taskBounds: Rect): Boolean {
         val displayLayout = displayController.getDisplayLayout(displayId) ?: return false
-        val stableBounds = Rect().also { displayLayout.getStableBoundsForDesktopMode(it) }
-        return isTaskBoundsEqual(taskBounds, stableBounds)
+        val maximizeBounds = Rect().also { displayLayout.getMaximizeBounds(it) }
+        return isTaskBoundsEqual(taskBounds, maximizeBounds)
     }
 
     /** Returns if current task bound is snapped to half screen */

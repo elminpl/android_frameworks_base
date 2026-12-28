@@ -98,6 +98,7 @@ constructor(
                 PcBarSettings.CLASSIC_BAR,
                 PcBarSettings.TASKBAR_AUTO_HIDE,
                 PcBarSettings.TOP_BAR_AUTO_HIDE,
+                PcBarSettings.AUTO_HIDE_MAXIMIZED_ONLY,
                 PcBarSettings.DOCK,
                 PcBarSettings.SEPARATE_SHADE,
                 PcBarSettings.FLOATING,
@@ -249,10 +250,11 @@ constructor(
      */
     private fun layoutOfWindow(): List<Any> {
         val read = layout()
-        val (singleBar, topBarAutoHide) = PcSingleBar.windowMadeWith ?: return read
+        val (singleBar, topBarAutoHide, maximizedOnly) = PcSingleBar.windowMadeWith ?: return read
         return read.toMutableList().also {
             it[0] = singleBar
             it[2] = topBarAutoHide
+            it[3] = maximizedOnly
         }
     }
 
@@ -261,6 +263,9 @@ constructor(
             PcSingleBar.isEnabled(context, user),
             PcBarSettings.isClassicBar(context, user),
             PcBarSettings.isTopBarAutoHide(context, user),
+            // The top bar's window is made for it; the taskbar's follows it live.
+            PcBarSettings.isTopBarAutoHide(context, user) &&
+                PcBarSettings.isAutoHideMaximizedOnly(context, user),
             PcBarSettings.isDock(context, user),
             PcBarSettings.isSeparateShade(context, user),
             PcBarSettings.isFloatingEnabled(context, user),
