@@ -319,7 +319,7 @@ public final class ShadeTouchableRegionManager implements Dumpable {
         } else {
             // If there aren't any HUNs, update the touch region to the status bar
             // width/height, potentially adjusting for a display cutout (notch)
-            mTouchableRegion.set(0, 0, mNotificationShadeWindowView.getWidth(),
+            mTouchableRegion.set(0, 0, getShadeWindowRoot().getWidth(),
                     mStatusBarHeight);
             updateRegionForNotch(mTouchableRegion);
         }
@@ -342,12 +342,13 @@ public final class ShadeTouchableRegionManager implements Dumpable {
         final List<Rect> touchableRects = new ArrayList<>();
         if (!mIsSceneGone || isDesktopAuthenticationShowing()) {
             // Computed from the current window size on every pass, so it follows rotation.
+            final View windowRoot = getShadeWindowRoot();
             touchableRects.add(
                     new Rect(
                             /* left= */ 0,
                             /* top= */ mStatusBarHeight,
-                            /* right= */ mNotificationShadeWindowView.getWidth(),
-                            /* bottom= */ mNotificationShadeWindowView.getHeight()));
+                            /* right= */ windowRoot.getWidth(),
+                            /* bottom= */ windowRoot.getHeight()));
         } else if (mShadeBounds != null) {
             touchableRects.add(mShadeBounds);
         }
@@ -358,6 +359,15 @@ public final class ShadeTouchableRegionManager implements Dumpable {
         }
 
         return touchableRects;
+    }
+
+    /**
+     * The view that fills the shade window. With the scene container the legacy shade view is a
+     * gone child of the scene root and keeps the size of its only layout, done at boot, so a
+     * region built from it stays in the boot orientation after a rotation.
+     */
+    private View getShadeWindowRoot() {
+        return mNotificationShadeWindowView.getRootView();
     }
 
     private void initResources() {
