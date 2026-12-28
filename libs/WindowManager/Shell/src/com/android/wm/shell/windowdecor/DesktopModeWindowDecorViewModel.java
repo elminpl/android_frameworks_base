@@ -199,6 +199,8 @@ public class DesktopModeWindowDecorViewModel implements WindowDecorViewModel,
     private final ShellController mShellController;
     private final Context mContext;
     private final @ShellMainThread Handler mMainHandler;
+    // Shows the header of a window in full screen with the pointer in the top right corner (#531).
+    private ImmersiveCornerReveal mImmersiveCornerReveal;
     private final @ShellMainThread MainCoroutineDispatcher mMainDispatcher;
     private final @ShellMainThread CoroutineScope mMainScope;
     private final @ShellMainThreadImmediate CoroutineScope mMainImmediateScope;
@@ -594,6 +596,11 @@ public class DesktopModeWindowDecorViewModel implements WindowDecorViewModel,
             decoration.relayout(decoration.getTaskInfo(), decoration.getHasGlobalFocus(),
                     decoration.getExclusionRegion());
         });
+        mImmersiveCornerReveal = new ImmersiveCornerReveal(mContext, mMainHandler,
+                taskId -> mWindowDecorByTaskId.get(taskId));
+        mDesktopImmersiveController.setOnBarsHiddenFor(
+                (displayId, taskId) -> mImmersiveCornerReveal.onFullScreenTaskChanged(
+                        displayId, taskId));
         if (mPinnedLayerController != null) {
             mPinnedLayerController.setOnTaskRepositionAnimationListener(
                     new DesktopModeOnTaskRepositionAnimationListener()
@@ -2025,6 +2032,7 @@ public class DesktopModeWindowDecorViewModel implements WindowDecorViewModel,
         pw.println(innerPrefix + "mEventReceiversByDisplay=" + mEventReceiversByDisplay);
         pw.println(innerPrefix + "mGestureExclusionTracker="
                 + mGestureExclusionTracker);
+        pw.println(innerPrefix + "mImmersiveCornerReveal=" + mImmersiveCornerReveal);
         // The task info each decoration drew its header from: a caption whose buttons do not follow
         // the app's caption bar appearance shows here whether the Shell kept an old one (#417).
         for (int i = 0; i < mWindowDecorByTaskId.size(); i++) {
