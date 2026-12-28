@@ -18,6 +18,7 @@ package com.android.systemui.statusbar.pipeline.shared.ui.binder
 
 import android.graphics.Rect
 import android.graphics.Region
+import android.view.View
 import com.android.systemui.common.ui.view.onLayoutChanged
 import com.android.systemui.desktop.PcSingleBar
 import com.android.systemui.lifecycle.repeatWhenAttached
@@ -27,18 +28,47 @@ import com.android.systemui.statusbar.phone.PhoneStatusBarView
 import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.awaitCancellation
 
-/** Binds a [PhoneStatusBarView] to [AppHandlesViewModel]'s touch exclusion region. */
+/**
+ * Binds a [PhoneStatusBarView], or the desktop status bar's view, to [AppHandlesViewModel]'s touch
+ * exclusion region.
+ */
 object HomeStatusBarTouchExclusionRegionBinder {
 
     /**
      * Reports the updated touchable region to the [PhoneStatusBarView] calculated from the touch
      * exclusion region provided.
      */
-    fun bind(view: PhoneStatusBarView, appHandlesViewModel: AppHandlesViewModel): DisposableHandle {
+    fun bind(view: PhoneStatusBarView, appHandlesViewModel: AppHandlesViewModel): DisposableHandle =
+        bind(view, appHandlesViewModel, view::updateTouchableRegion)
+
+    /**
+     * The same for the desktop status bar's [view] (the two bars layout's top bar), which has no
+     * [PhoneStatusBarView]: its window takes no touches on the app handles, so a full screen app's
+     * handle under the bar can be tapped (#648).
+     */
+    fun bindDesktop(view: View, appHandlesViewModel: AppHandlesViewModel): DisposableHandle {
+        val attached =
+            bind(view, appHandlesViewModel) { region ->
+                // Without an app handle the whole window takes touches, as it always did.
+                val isWithoutHandle = appHandlesViewModel.touchableExclusionRegion.isEmpty
+                view.viewRootImpl?.setTouchableRegion(region.takeUnless { isWithoutHandle })
+            }
+        return DisposableHandle {
+            attached.dispose()
+            // Back to the whole window.
+            view.viewRootImpl?.setTouchableRegion(null)
+        }
+    }
+
+    private fun bind(
+        view: View,
+        appHandlesViewModel: AppHandlesViewModel,
+        apply: (Region) -> Unit,
+    ): DisposableHandle {
         // Update touchable regions when touchableExclusionRegion changes
-        view.repeatWhenAttached {
+        val attachHandle = view.repeatWhenAttached {
             view.setSnapshotBinding {
-                updateTouchableRegion(view, appHandlesViewModel.touchableExclusionRegion)
+                updateTouchableRegion(view, appHandlesViewModel.touchableExclusionRegion, apply)
             }
             // The single bar's window changes width with its contents while this view may keep its
             // size: the region follows the window's root.
@@ -48,7 +78,11 @@ object HomeStatusBarTouchExclusionRegionBinder {
                     if (l != oldL || t != oldT || r != oldR || b != oldB) {
                         // After the layout pass, with the window's final size.
                         view.post {
-                            updateTouchableRegion(view, appHandlesViewModel.touchableExclusionRegion)
+                            updateTouchableRegion(
+                                view,
+                                appHandlesViewModel.touchableExclusionRegion,
+                                apply,
+                            )
                         }
                     }
                 }
@@ -61,7 +95,7 @@ object HomeStatusBarTouchExclusionRegionBinder {
         }
 
         // Update touchable region when status bar bounds change
-        return view.onLayoutChanged {
+        val layoutHandle = view.onLayoutChanged {
             _,
             left,
             top,
@@ -74,21 +108,29 @@ object HomeStatusBarTouchExclusionRegionBinder {
             if (top == oldTop && left == oldLeft && right == oldRight && bottom == oldBottom) {
                 return@onLayoutChanged
             }
-            updateTouchableRegion(view, appHandlesViewModel.touchableExclusionRegion)
+            updateTouchableRegion(view, appHandlesViewModel.touchableExclusionRegion, apply)
+        }
+        return DisposableHandle {
+            attachHandle.dispose()
+            layoutHandle.dispose()
         }
     }
 
-    private fun updateTouchableRegion(view: PhoneStatusBarView, touchableExclusionRegion: Region) {
+    private fun updateTouchableRegion(
+        view: View,
+        touchableExclusionRegion: Region,
+        apply: (Region) -> Unit,
+    ) {
         // A layout can come before the view is in its window, or after it left: nothing to update then
         // (the attach runs this again).
         if (!view.isAttachedToWindow || view.viewRootImpl == null) return
         val touchableRegion = calculateTouchableRegion(view, touchableExclusionRegion)
-        view.updateTouchableRegion(touchableRegion)
+        apply(touchableRegion)
         touchableRegion.recycle()
     }
 
     private fun calculateTouchableRegion(
-        view: PhoneStatusBarView,
+        view: View,
         touchExclusionRegion: Region,
     ): Region {
         val outBounds = Rect()

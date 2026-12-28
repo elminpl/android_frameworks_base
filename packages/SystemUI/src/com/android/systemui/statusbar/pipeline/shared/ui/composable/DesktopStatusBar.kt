@@ -16,6 +16,7 @@
 
 package com.android.systemui.statusbar.pipeline.shared.ui.composable
 
+import android.graphics.Rect
 import android.graphics.RectF
 import android.view.ContextThemeWrapper
 import android.view.View
@@ -68,6 +69,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -92,6 +94,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -158,7 +161,8 @@ object DesktopStatusBar {
 /**
  * Top level composable responsible for all UI shown for the Status Bar for DesktopMode. On a PC the
  * two bars layout gets a top bar over the wallpaper or the app, and the single bar the status
- * contents at the right of the taskbar, in the theme's colors (PcBarColors).
+ * contents at the right of the taskbar, in the theme's colors (PcBarColors). [appHandles] are where
+ * the full screen apps' handles are on the screen (Touch-first).
  */
 @Composable
 fun DesktopStatusBar(
@@ -168,15 +172,22 @@ fun DesktopStatusBar(
     iconManagerFactory: TintedIconManager.Factory,
     iconViewStore: NotificationIconContainerViewBinder.IconViewStore?,
     modifier: Modifier = Modifier,
+    appHandles: List<Rect> = emptyList(),
 ) {
     val isDarkTheme = isSystemInDarkTheme()
     val areaDark = remember(isDarkTheme) { IsAreaDark { isDarkTheme } }
     val isSingleBar = rememberIsSingleBar()
     val isGlass = rememberPcGlass().value
     val opacity = rememberTopBarOpacity().value
+    // A full screen app's handle sits under the top bar, which is at the screen's top left corner:
+    // the bar drops its background while one shows, as the phone's status bar has none, so the
+    // handle can be seen (#648).
+    var topBarHeight by remember { mutableIntStateOf(0) }
+    val isOverAppHandle = !isSingleBar && appHandles.any { !it.isEmpty && it.top < topBarHeight }
     // The top bar's contents follow the theme (not what is under them) while its background shows:
     // frosted, or at least half solid with the opacity slider (#577).
-    val isTopBarTinted = !isSingleBar && (opacity?.let { it >= TINTED_OPACITY } ?: isGlass)
+    val isTopBarTinted =
+        !isSingleBar && !isOverAppHandle && (opacity?.let { it >= TINTED_OPACITY } ?: isGlass)
     val isThemed = isSingleBar || isTopBarTinted
     val colors =
         PcBarColors.of(isDarkTheme).let { if (isGlass || isTopBarTinted) it.asGlass() else it }
@@ -210,7 +221,9 @@ fun DesktopStatusBar(
                 iconViewStore = iconViewStore,
                 isGlass = isGlass,
                 opacity = opacity,
-                modifier = modifier,
+                isOverAppHandle = isOverAppHandle,
+                appHandles = appHandles,
+                modifier = modifier.onSizeChanged { topBarHeight = it.height },
             )
         }
     }
@@ -240,7 +253,8 @@ private fun rememberIsSingleBar(): Boolean {
  * shows through and the contents take a light or dark tint for what is under them (#248). With
  * Transparency and blur on ([isGlass]) it is frosted, and its contents follow the theme. The time,
  * the date and the notifications at the left, the chips and the status icons at the right. The
- * media chip can sit in the middle instead (PcBarSettings.MEDIA_CHIP_CENTERED).
+ * media chip can sit in the middle instead (PcBarSettings.MEDIA_CHIP_CENTERED). Over an app handle
+ * ([isOverAppHandle]) it has no background, and nothing of it goes on [appHandles].
  */
 @Composable
 private fun TopBar(
@@ -251,6 +265,8 @@ private fun TopBar(
     iconViewStore: NotificationIconContainerViewBinder.IconViewStore?,
     isGlass: Boolean,
     opacity: Float?,
+    isOverAppHandle: Boolean,
+    appHandles: List<Rect>,
     modifier: Modifier = Modifier,
 ) {
     val isMediaChipCentered = rememberIsMediaChipCentered()
@@ -261,12 +277,14 @@ private fun TopBar(
     // solid bar, where it would show nothing.
     val glass =
         when {
+            isOverAppHandle -> Modifier
             opacity == null -> if (isGlass) Modifier.pcGlass(barColor, 0.dp) else Modifier
             isGlass && opacity > 0f && opacity < 1f -> Modifier.pcGlass(barColor, 0.dp)
             else -> Modifier.background(barColor)
         }
     TopBarWithCenteredChip(
         isFallbackAtStart = viewModel.isNotificationsChipAtStart,
+        appHandles = appHandles,
         // The media popup opens under the chip where the layout really put it.
         onChipPlaced = { isInTheMiddle ->
             PcMediaChipPlacement.report(displayId, isMediaChipCentered && isInTheMiddle)
@@ -430,12 +448,14 @@ private class TopBarGap {
  * The top bar ([bar], which puts the modifier it gets on its free space) with [centeredChip] over
  * it, centered on the display, which the bar spans. The chip never covers the bar's left and right
  * groups: without room for it in the middle it goes next to the left group ([isFallbackAtStart])
- * or the right one, where the bar has it otherwise. [onChipPlaced] tells, each time the chip is
+ * or the right one, where the bar has it otherwise, as it does when an app handle ([appHandles], on
+ * the screen, where the bar starts) is in the middle. [onChipPlaced] tells, each time the chip is
  * placed, whether it went in the middle.
  */
 @Composable
 private fun TopBarWithCenteredChip(
     isFallbackAtStart: Boolean,
+    appHandles: List<Rect>,
     onChipPlaced: (isInTheMiddle: Boolean) -> Unit,
     modifier: Modifier,
     bar: @Composable (gapModifier: Modifier) -> Unit,
@@ -464,13 +484,15 @@ private fun TopBarWithCenteredChip(
             bar.place(0, 0)
             // Always placed, even with no room yet (0 wide): a node measured and left unplaced is
             // what Compose's rect list trips on.
+            val middleX = centeredX(bar.width, chip.width)
             val isInTheMiddle =
                 range != null &&
-                    isRoomInTheMiddle(bar.width, chip.width, range.first, range.last, spacing)
+                    isRoomInTheMiddle(bar.width, chip.width, range.first, range.last, spacing) &&
+                    !isOnAppHandle(appHandles, middleX, chip.width, bar.height)
             val x =
                 when {
                     range == null -> 0
-                    isInTheMiddle -> centeredX(bar.width, chip.width)
+                    isInTheMiddle -> middleX
                     isFallbackAtStart -> range.first + spacing
                     else -> range.last - spacing - chip.width
                 }
@@ -482,6 +504,15 @@ private fun TopBarWithCenteredChip(
 
 /** Where a chip [chipWidth] wide starts when centered on the bar. */
 private fun centeredX(barWidth: Int, chipWidth: Int): Int = (barWidth - chipWidth) / 2
+
+/** Whether a chip [chipWidth] wide at [x] of a bar [barHeight] tall would sit on an app handle. */
+private fun isOnAppHandle(
+    appHandles: List<Rect>,
+    x: Int,
+    chipWidth: Int,
+    barHeight: Int,
+): Boolean =
+    appHandles.any { !it.isEmpty && it.top < barHeight && it.left < x + chipWidth && it.right > x }
 
 /**
  * Whether a chip [chipWidth] wide fits centered on the bar, [spacing] away from both ends of the
