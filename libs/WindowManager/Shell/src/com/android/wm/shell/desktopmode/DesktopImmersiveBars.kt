@@ -23,9 +23,9 @@ import com.android.wm.shell.RootDisplayAreaOrganizer
 import com.android.wm.shell.ShellTaskOrganizer
 
 /**
- * Hides the status bar and the taskbar of a display while a window that the person took to full
- * screen keeps its bars (#315, reverses the #240 rule that left the desk for it). An app that asks
- * to hide its bars hides them itself, so this only covers the window whose app does not.
+ * Hides the status bar and the taskbar of a display while a window is in full screen (#315,
+ * reverses the #240 rule that left the desk for it). [DesktopImmersiveController.updateBars] says
+ * when.
  */
 class DesktopImmersiveBars(
     private val taskOrganizer: ShellTaskOrganizer,
