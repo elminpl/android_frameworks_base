@@ -74,6 +74,7 @@ class ShadeTouchableRegionManagerTest : SysuiTestCase() {
             notificationShadeWindowView.apply {
                 whenever(width).thenReturn(1000)
                 whenever(height).thenReturn(1000)
+                whenever(rootView).thenReturn(this)
             }
             underTest.setup(notificationShadeWindowView)
         }
