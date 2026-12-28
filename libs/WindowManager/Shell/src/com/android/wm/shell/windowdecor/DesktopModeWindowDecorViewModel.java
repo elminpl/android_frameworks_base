@@ -586,6 +586,14 @@ public class DesktopModeWindowDecorViewModel implements WindowDecorViewModel,
                 new DesktopModeOnTaskResizeAnimationListener());
         mDesktopTasksController.setOnTaskRepositionAnimationListener(
                 new DesktopModeOnTaskRepositionAnimationListener());
+        // A window that enters or leaves full immersive with its bounds unchanged gets no task
+        // info change: its header is laid out again here, shown or hidden as the state says (#606).
+        mDesktopImmersiveController.setOnStateChangedInPlace(taskInfo -> {
+            final WindowDecorationWrapper decoration = mWindowDecorByTaskId.get(taskInfo.taskId);
+            if (decoration == null) return;
+            decoration.relayout(decoration.getTaskInfo(), decoration.getHasGlobalFocus(),
+                    decoration.getExclusionRegion());
+        });
         if (mPinnedLayerController != null) {
             mPinnedLayerController.setOnTaskRepositionAnimationListener(
                     new DesktopModeOnTaskRepositionAnimationListener()
