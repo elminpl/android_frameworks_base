@@ -58,6 +58,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -249,12 +250,23 @@ fun StatusBarRoot(
         val gestures =
             if (isSingleBar) Modifier.reportPointerDown(onDown)
             else Modifier.forwardDragAndSwipeToShadeRootView(shadeWindowRootView, touchSlop, onDown)
+        // The top bar lets the touches on a full screen app's handle (Touch-first) through to it,
+        // as the phone's status bar does (#648). The single bar is not at the top.
+        if (!isSingleBar) {
+            val view = LocalView.current
+            DisposableEffect(view, appHandlesViewModel) {
+                val handle =
+                    HomeStatusBarTouchExclusionRegionBinder.bindDesktop(view, appHandlesViewModel)
+                onDispose { handle.dispose() }
+            }
+        }
         DesktopStatusBar(
             viewModel = statusBarViewModel,
             clockViewModelFactory = clockViewModelFactory,
             statusBarIconController = iconController,
             iconManagerFactory = tintedIconManagerFactory,
             iconViewStore = iconViewStore,
+            appHandles = appHandlesViewModel.appHandleBounds,
             modifier = modifier.then(gestures),
         )
         return
