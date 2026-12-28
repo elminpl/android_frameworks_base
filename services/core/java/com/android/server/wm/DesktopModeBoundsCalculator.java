@@ -114,6 +114,13 @@ public final class DesktopModeBoundsCalculator {
                 logger.accept("layout specifies gravity, applying desired bounds and gravity");
                 logger.accept("respecting option bounds cascaded position="
                         + shouldRespectOptionPosition);
+            } else {
+                // A layout with only minimum sizes left the bounds empty, and on a desktop-first
+                // display no later modifier sets them: the window took its desk's, the whole
+                // display, and was pushed below the status bar, past the taskbar (#648).
+                outParams.mBounds.set(calculateInitialBounds(task, activity, stableBounds, options,
+                        displayContent, shouldRespectOptionPosition, captionHeight, logger));
+                logger.accept("layout specifies only minimum sizes, applying desired bounds");
             }
         } else {
             outParams.mBounds.set(calculateInitialBounds(task, activity, stableBounds, options,

@@ -1424,10 +1424,17 @@ private fun QuickSettingsChip(
 
 /**
  * The power symbol, first of the status icons: the button that holds them opens the panel with the
- * power options, and this tells people they are there.
+ * power options, and this tells people they are there. Settings can hide it
+ * (PcBarSettings.POWER_ICON, #648).
  */
 @Composable
 private fun PowerStatusIcon(tint: Color) {
+    val context = LocalContext.current
+    val isShown =
+        remember(context) { PcBarSettings.powerIconShown(context) }
+            .collectAsState(initial = PcBarSettings.isPowerIconShown(context))
+            .value
+    if (!isShown) return
     StatusBarIcon(
         icon =
             Icon.Resource(

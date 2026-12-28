@@ -61,6 +61,13 @@ object PcBarSettings {
     const val CLOCK_BEFORE_STATUS = "pc_clock_before_status"
 
     /**
+     * The power symbol first among the status icons, in the button that opens the quick settings
+     * and their power options. Settings' PcPowerIconPreferenceController keeps the same name. On
+     * when unset (#648).
+     */
+    const val POWER_ICON = "pc_status_power_icon"
+
+    /**
      * The classic layout of the single bar: the apps button and the icons start at the left edge,
      * the status contents sit before the 3 navigation buttons at the right end. Off when unset.
      */
@@ -329,6 +336,12 @@ object PcBarSettings {
     /** [isClockBeforeStatus], again on every change of the setting. */
     fun clockBeforeStatus(context: Context): Flow<Boolean> =
         observe(context, CLOCK_BEFORE_STATUS) { isClockBeforeStatus(context) }
+
+    @JvmStatic fun isPowerIconShown(context: Context): Boolean = read(context, POWER_ICON, 1)
+
+    /** [isPowerIconShown], again on every change of the setting. */
+    fun powerIconShown(context: Context): Flow<Boolean> =
+        observe(context, POWER_ICON) { isPowerIconShown(context) }
 
     @JvmStatic
     @JvmOverloads
