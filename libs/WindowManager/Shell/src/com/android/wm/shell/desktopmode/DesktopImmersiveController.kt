@@ -504,11 +504,21 @@ class DesktopImmersiveController(
     }
 
     /**
-     * Hides the status bar and the taskbar while the window of the display that the person took to
-     * full screen is on screen, focused, and its app keeps its bars, and shows them again otherwise. An app
-     * that asks to hide its bars hides them itself. The header comes back with the pointer at the
-     * top edge. The taskbar stays hidden until the window leaves full screen (#606), while for an
-     * app that hides its bars itself the pointer at the bottom edge brings it back.
+     * Whether the app's own request to hide its bars filled the screen with this task, rather than
+     * the person (F11, the header). Set by [DesktopTasksController], which tracks those requests.
+     */
+    var isFilledByAppRequest: (taskId: Int) -> Boolean = { false }
+
+    /**
+     * Hides the status bar and the taskbar while the window of the display that is in full screen
+     * is on screen and focused, and shows them again otherwise. The header comes back with the
+     * pointer at the top edge, and the taskbar stays hidden until the window leaves full screen
+     * (#606).
+     *
+     * A window that the person took to full screen keeps them hidden even while its app asks to
+     * hide its bars: the app then held them, and showing them again for its controls, or for the
+     * pointer at the bottom edge, drew the taskbar for a frame before this hid it again (#606). A
+     * window that its app's request filled leaves them to the app while it asks.
      *
      * @param info of the transition that is ready, whose closing or hidden tasks do not count
      */
@@ -537,7 +547,7 @@ class DesktopImmersiveController(
                         !isLeaving &&
                         !isCoveredByTransition &&
                         !isRecentsRunning &&
-                        !taskInfo.requestingImmersive,
+                        (!taskInfo.requestingImmersive || !isFilledByAppRequest(taskInfo.taskId)),
             )
         }
     }
