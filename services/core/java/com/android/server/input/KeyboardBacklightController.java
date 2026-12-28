@@ -84,6 +84,10 @@ final class KeyboardBacklightController implements
     static final int MAX_BRIGHTNESS_CHANGE_STEPS = 10;
     private static final long TRANSITION_ANIMATION_DURATION_MILLIS =
             Duration.ofSeconds(1).toMillis();
+    // How long after a write the LED is read back as the value this controller left. The kernel
+    // applies a write to an LED whose driver talks to the EC (ideapad_laptop) from a work queue,
+    // so for a moment the LED still reads the old value.
+    private static final long LIGHT_WRITE_SETTLE_MILLIS = Duration.ofSeconds(1).toMillis();
 
     @VisibleForTesting
     static final int[] DEFAULT_BRIGHTNESS_VALUE_FOR_LEVEL =
@@ -119,6 +123,7 @@ final class KeyboardBacklightController implements
     // (config_keyboardBacklightDefaultBrightness): on with the first key press on a PC without an
     // ambient light sensor, instead of off until a backlight key is pressed.
     private final int mDefaultBrightness;
+    private final Runnable mReadSettledValues = this::readSettledValues;
 
     static {
         // Fixed brightness levels to avoid issues when converting back and forth from the
@@ -337,6 +342,24 @@ final class KeyboardBacklightController implements
         for (int i = 0; i < mKeyboardBacklights.size(); i++) {
             KeyboardBacklightState state = mKeyboardBacklights.valueAt(i);
             state.onAmbientBacklightValueChanged();
+        }
+    }
+
+    /**
+     * Called after any write to a keyboard backlight. Two input devices can share one LED, so every
+     * backlight waits for the write to land before its LED reading counts again.
+     */
+    private void onBacklightWritten() {
+        for (int i = 0; i < mKeyboardBacklights.size(); i++) {
+            mKeyboardBacklights.valueAt(i).mSettledValue = -1;
+        }
+        mHandler.removeCallbacks(mReadSettledValues);
+        mHandler.postDelayed(mReadSettledValues, LIGHT_WRITE_SETTLE_MILLIS);
+    }
+
+    private void readSettledValues() {
+        for (int i = 0; i < mKeyboardBacklights.size(); i++) {
+            mKeyboardBacklights.valueAt(i).readSettledValue();
         }
     }
 
@@ -562,6 +585,11 @@ final class KeyboardBacklightController implements
         // for none. Kept as read, since the firmware's steps need not match this controller's
         // levels.
         private int mHardwareValue = -1;
+        // The LED's brightness (0-255) as read once this controller's last write landed; -1 while
+        // a write is landing. A different reading later means the hardware changed the LED by
+        // itself, also on a laptop whose driver never updates brightness_hw_changed for it, or
+        // reports the same value there again (#648).
+        private int mSettledValue;
 
         KeyboardBacklightState(int deviceId, Light light) {
             mDeviceId = deviceId;
@@ -571,6 +599,7 @@ final class KeyboardBacklightController implements
             // Nothing wrote the LED yet: a backlight the firmware left on keeps its brightness,
             // an unlit one starts at the default level.
             int firmwareValue = Color.alpha(mNative.getLightColor(mDeviceId, mLight.getId()));
+            mSettledValue = firmwareValue;
             if (firmwareValue > 0) {
                 mHardwareValue = firmwareValue;
                 mBrightnessLevel = levelFor(firmwareValue);
@@ -586,14 +615,36 @@ final class KeyboardBacklightController implements
          */
         private void followHardwareChange() {
             int value = mNative.getLightHwChangedBrightness(mDeviceId, mLight.getId());
-            if (value < 0 || value == mLastHwChangedValue) {
+            if (value >= 0 && value != mLastHwChangedValue) {
+                mLastHwChangedValue = value;
+                takeHardwareValue(value);
                 return;
             }
+            followLedReading();
+        }
+
+        /** Takes a brightness the LED reads that differs from the one this controller left. */
+        private void followLedReading() {
+            if (mSettledValue < 0) {
+                return;
+            }
+            int value = Color.alpha(mNative.getLightColor(mDeviceId, mLight.getId()));
+            if (value == mSettledValue) {
+                return;
+            }
+            takeHardwareValue(value);
+        }
+
+        private void readSettledValue() {
+            mSettledValue = Color.alpha(mNative.getLightColor(mDeviceId, mLight.getId()));
+        }
+
+        private void takeHardwareValue(int value) {
             if (DEBUG) {
                 Slog.d(TAG, "Hardware changed the brightness to " + value + " for deviceId="
                         + mDeviceId);
             }
-            mLastHwChangedValue = value;
+            mSettledValue = value;
             mUseAmbientController = false;
             mPreviousBrightnessLevel = mBrightnessLevel;
             mBrightnessLevel = levelFor(value);
@@ -689,6 +740,7 @@ final class KeyboardBacklightController implements
                 startAnimation(fromValue, toValue);
             } else {
                 mNative.setLightColor(mDeviceId, mLight.getId(), Color.argb(toValue, 0, 0, 0));
+                onBacklightWritten();
             }
         }
 
@@ -696,9 +748,11 @@ final class KeyboardBacklightController implements
             // Cancel any ongoing animation before starting a new one
             cancelAnimation();
             mAnimator = mAnimatorFactory.makeIntAnimator(fromValue, toValue);
-            mAnimator.addUpdateListener(
-                    (animation) -> mNative.setLightColor(mDeviceId, mLight.getId(),
-                            Color.argb((int) animation.getAnimatedValue(), 0, 0, 0)));
+            mAnimator.addUpdateListener((animation) -> {
+                mNative.setLightColor(mDeviceId, mLight.getId(),
+                        Color.argb((int) animation.getAnimatedValue(), 0, 0, 0));
+                onBacklightWritten();
+            });
             mAnimator.setDuration(TRANSITION_ANIMATION_DURATION_MILLIS).start();
         }
 
@@ -707,6 +761,7 @@ final class KeyboardBacklightController implements
             return "KeyboardBacklightState{Light=" + mLight.getId()
                     + ", BrightnessLevel=" + mBrightnessLevel
                     + ", HardwareValue=" + mHardwareValue
+                    + ", SettledValue=" + mSettledValue
                     + "}";
         }
     }
