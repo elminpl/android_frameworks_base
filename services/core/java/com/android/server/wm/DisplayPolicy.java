@@ -497,6 +497,7 @@ public class DisplayPolicy {
                 private Runnable mOnSwipeFromRight = this::onSwipeFromRight;
                 private Runnable mOnSwipeFromBottom = this::onSwipeFromBottom;
                 private Runnable mOnMouseAtTop = this::onMouseAtTop;
+                private Runnable mOnMouseAtBottom = this::onMouseAtBottom;
 
                 private Insets getControllableInsets(WindowState win) {
                     if (win == null) {
@@ -530,6 +531,21 @@ public class DisplayPolicy {
                         final WindowState host =
                                 mTopGestureHost != null ? mTopGestureHost : mStatusBar;
                         requestTransientBars(host, getControllableInsets(host).top > 0);
+                    }
+                }
+
+                /**
+                 * The mouse resting at the bottom edge reveals the hidden taskbar as a swipe from
+                 * the bottom does. An auto hidden taskbar reserves no room, so it is no gesture
+                 * host: over an app that hides its bars it is revealed all the same, as a taskbar
+                 * that reserves room is (#606). A navigation bar that can move may sit on a side.
+                 */
+                private void onMouseAtBottom() {
+                    synchronized (mLock) {
+                        final WindowState host = mBottomGestureHost != null
+                                ? mBottomGestureHost
+                                : mNavigationBarCanMove ? null : mNavigationBar;
+                        requestTransientBars(host, getControllableInsets(host).bottom > 0);
                     }
                 }
 
@@ -632,8 +648,8 @@ public class DisplayPolicy {
 
                 @Override
                 public void onMouseHoverAtBottom() {
-                    mHandler.removeCallbacks(mOnSwipeFromBottom);
-                    mHandler.postDelayed(mOnSwipeFromBottom, mouseGestureDelayMs);
+                    mHandler.removeCallbacks(mOnMouseAtBottom);
+                    mHandler.postDelayed(mOnMouseAtBottom, mouseGestureDelayMs);
                 }
 
                 @Override
@@ -653,7 +669,7 @@ public class DisplayPolicy {
 
                 @Override
                 public void onMouseLeaveFromBottom() {
-                    mHandler.removeCallbacks(mOnSwipeFromBottom);
+                    mHandler.removeCallbacks(mOnMouseAtBottom);
                 }
             };
             mSystemGestures = new SystemGesturesPointerEventListener(mUiContext, mHandler,
@@ -2495,6 +2511,15 @@ public class DisplayPolicy {
                 & controlTarget.getRequestedVisibleTypes();
 
         final InsetsSourceProvider sp = swipeTarget.getControllableInsetProvider();
+        // The taskbar that the display's override hides (a desktop window the person took to full
+        // screen, F11 or its header) stays hidden while that window is in full screen (#606): the
+        // bottom edge does not bring it back, and the top edge brings back only the status bar,
+        // which the window's header follows.
+        final @InsetsType int keptHiddenTypes =
+                mHidingPermanentInsetsTypes & Type.navigationBars();
+        if (sp != null && (sp.getSource().getType() & keptHiddenTypes) != 0) {
+            return;
+        }
         if (sp != null && sp.getSource().getType() == Type.navigationBars()
                 && (restorePositionTypes & Type.navigationBars()) != 0) {
             // Don't show status bar when swiping on already visible navigation bar.
@@ -2506,8 +2531,8 @@ public class DisplayPolicy {
 
         if (controlTarget.canShowTransient()) {
             // Show transient bars if they are hidden; restore position if they are visible.
-            mDisplayContent.getInsetsPolicy().showTransient(SHOW_TYPES_FOR_SWIPE,
-                    isGestureOnSystemBar);
+            mDisplayContent.getInsetsPolicy().showTransient(
+                    SHOW_TYPES_FOR_SWIPE & ~keptHiddenTypes, isGestureOnSystemBar);
             controlTarget.showInsets(restorePositionTypes, null /* statsToken */);
         } else {
             // Restore visibilities and positions of system bars.
