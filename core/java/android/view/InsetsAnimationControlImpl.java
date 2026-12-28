@@ -490,6 +490,11 @@ public class InsetsAnimationControlImpl implements InternalInsetsAnimationContro
         updateLeashesForSide(SIDE_TOP, offset.top, params, outState, mPendingAlpha);
         updateLeashesForSide(SIDE_RIGHT, offset.right, params, outState, mPendingAlpha);
         updateLeashesForSide(SIDE_BOTTOM, offset.bottom, params, outState, mPendingAlpha);
+        // A source that provides no insets (a PC's auto hidden taskbar reserves no room) has no
+        // side to slide out of: its leash is not moved, but it still follows the visibility and
+        // alpha of the animation. Skipping it left the bar on screen while hidden, and a bar whose
+        // leash was hidden when its control changed hands never came back (#606).
+        updateLeashesForSide(SIDE_NONE, 0 /* offset */, params, outState, mPendingAlpha);
 
         mSurfaceParamsApplier.applySurfaceParams(params.toArray(new SurfaceParams[0]));
         mCurrentInsets = mPendingInsets;
