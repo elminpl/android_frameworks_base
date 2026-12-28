@@ -301,7 +301,12 @@ class DesktopModeLaunchParamsModifier extends DefaultLaunchParamsModifier {
                 task.getDisplayContent().getTopMostVisibleFreeformActivity();
         final Rect inheritedBounds = getInheritedExistingTaskBounds(source,
                 topVisibleFreeformActivity, targetActivity, task);
-        if (inheritedBounds != null) {
+        // A trampoline that ran in full screen, as one exempt from desktop windowing, has the
+        // display's bounds: a window opened with them is pushed below the status bar and runs
+        // past the taskbar and the screen's bottom edge, and its restore size keeps them (#648).
+        if (inheritedBounds != null && !areTaskBoundsValidForDisplay(inheritedBounds, display)) {
+            appendLog("not inheriting bounds outside the stable bounds=" + inheritedBounds);
+        } else if (inheritedBounds != null) {
             appendLog("inheriting bounds from existing closing instance");
             outParams.mBounds.set(inheritedBounds);
             appendLog("final desktop mode task bounds set to " + outParams.mBounds);
